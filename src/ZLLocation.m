@@ -366,6 +366,86 @@ static void ZLInstallAMapHooks(void) {
     }
 }
 
+#pragma mark - 钉钉 JSAPI 定位回调 Hooks（参考开源钉钉打卡插件）
+
+/*
+ * 钉钉考勤打卡页是 H5，通过 JSAPI「device.geolocation」获取定位：
+ *   LAActionResponse -_callbackWithResult:keep:errorCode:errorMessage:
+ * 回调字典里带 latitude / longitude / accuracy 等字段（开源项目 base 于此 hook）。
+ * 类名/方法名在不同钉钉版本可能变化，全部按运行时查找，找不到就静默跳过。
+ */
+
+static void (*gOrigLACallback)(id, SEL, id, BOOL, long long, id) = NULL;
+
+static id ZLValueForKeySafely(id object, NSString *key) {
+    @try {
+        return [object valueForKey:key];
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
+static id ZLRewriteGeoDictionary(id value) {
+    if (![value isKindOfClass:[NSDictionary class]]) {
+        return value;
+    }
+    NSDictionary *dict = (NSDictionary *)value;
+    id lat = dict[@"latitude"];
+    id lng = dict[@"longitude"];
+    if (!([lat isKindOfClass:[NSString class]] || [lat isKindOfClass:[NSNumber class]])) {
+        return value;
+    }
+    if (!([lng isKindOfClass:[NSString class]] || [lng isKindOfClass:[NSNumber class]])) {
+        return value;
+    }
+    ZLConfig *config = [ZLConfig shared];
+    NSMutableDictionary *mutable = [dict mutableCopy];
+    mutable[@"latitude"] = [NSString stringWithFormat:@"%.6f", config.latitude];
+    mutable[@"longitude"] = [NSString stringWithFormat:@"%.6f", config.longitude];
+    if (dict[@"accuracy"] != nil) {
+        mutable[@"accuracy"] = [NSString stringWithFormat:@"%.0f", config.accuracy > 0 ? config.accuracy : 10.0];
+    }
+    return [mutable copy];
+}
+
+static void ZLHook_LACallback(id self, SEL _cmd, id result, BOOL keep, long long errorCode, id errorMessage) {
+    if ([ZLConfig shared].enabled) {
+        @try {
+            id pluginName = ZLValueForKeySafely(self, @"pluginName");
+            id actionName = ZLValueForKeySafely(self, @"actionName");
+            BOOL geoPlugin = YES;
+            if ([pluginName isKindOfClass:[NSString class]]) {
+                geoPlugin = ([pluginName rangeOfString:@"geolocation" options:NSCaseInsensitiveSearch].location != NSNotFound);
+            }
+            BOOL geoAction = YES;
+            if ([actionName isKindOfClass:[NSString class]]) {
+                geoAction = ([actionName isEqualToString:@"get"] || [actionName isEqualToString:@"start"]);
+            }
+            if (geoPlugin && geoAction) {
+                id fixed = ZLRewriteGeoDictionary(result);
+                if (fixed != result) {
+                    result = fixed;
+                }
+            }
+        } @catch (__unused NSException *exception) {
+        }
+    }
+    if (gOrigLACallback) {
+        gOrigLACallback(self, _cmd, result, keep, errorCode, errorMessage);
+    }
+}
+
+static void ZLInstallDingTalkBridgeHooks(void) {
+    Class laClass = objc_getClass("LAActionResponse");
+    if (!laClass) {
+        return;
+    }
+    SEL callbackSel = NSSelectorFromString(@"_callbackWithResult:keep:errorCode:errorMessage:");
+    if (class_getInstanceMethod(laClass, callbackSel)) {
+        gOrigLACallback = (void (*)(id, SEL, id, BOOL, long long, id))(void *)ZLReplaceMethod(laClass, callbackSel, (IMP)ZLHook_LACallback);
+    }
+}
+
 #pragma mark - 安装 Hook
 
 void ZLInstallHooks(void) {
@@ -390,6 +470,7 @@ void ZLInstallHooks(void) {
     gOrigCLTimestamp = (NSDate *(*)(id, SEL))(void *)ZLReplaceMethod(clClass, @selector(timestamp), (IMP)ZLHook_CLTimestamp);
 
     ZLInstallAMapHooks();
+    ZLInstallDingTalkBridgeHooks();
 }
 
 #pragma mark - 开关控制

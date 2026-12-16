@@ -21,11 +21,13 @@ static void ZiyaoLocationInit(void) {
         } @catch (__unused NSException *exception) {
             // 忽略：Hook 安装失败也不能影响钉钉启动
         }
+#ifndef ZL_DISABLE_OVERLAY
         dispatch_async(dispatch_get_main_queue(), ^{
             @try {
                 [[ZLOverlayController shared] install];
             } @catch (__unused NSException *exception) {
             }
         });
+#endif
     }
 }

@@ -1,7 +1,7 @@
 # 知遥定位 · 钉钉 9.0.2 虚拟定位插件（iOS）
 
 - **作者**：知遥（GitHub：`linjianyi1998`）
-- **版本**：v1.0.1（build 20261216）
+- **版本**：v1.0.2（build 20261216）
 - **适配**：钉钉 9.0.2（Bundle ID：`com.laiwang.DingTalk`）
 - **目标环境**：iPhone 14 Pro · iOS 16.4.1 · Dopamine 无根越狱（`/var/jb`，arm64 / arm64e）
 - **产出**：`ZiyaoLocation.dylib` + `ZiyaoLocation.plist`（过滤注入钉钉）+ `.deb` 安装包
@@ -12,7 +12,7 @@
 
 1. **悬浮窗可视化操作**（不依赖「设置」App 的偏好面板）
    - 右侧悬浮球「遥」：可拖动，点按展开面板
-   - 面板顶部「知遥定位 v1.0.1」，可拖动标题栏移动
+   - 面板顶部「知遥定位 v1.0.2」，可拖动标题栏移动
    - 三个页签：**定位** / **更新日志** / **关于**
 2. **定位页**
    - 状态卡片：已开启/未开启、当前伪装坐标、精度
@@ -34,6 +34,7 @@
 | 5 | `start/stopMonitoringSignificantLocationChanges` | 同上（显著位置变化通道） |
 | 6 | `-[CLLocation coordinate / altitude / horizontalAccuracy / verticalAccuracy / speed / course / timestamp]` | **深度伪装**：应用直接读 `CLLocation` 属性也只看到伪造值 |
 | 7 | `AMapLocationManager startUpdatingLocation / stopUpdatingLocation / location` | **高德定位兼容**：1s 定时向 `amapLocationManager:didUpdateLocation:(reGeocode:)` 推送伪造位置，压过高德网络定位结果 |
+| 8 | `LAActionResponse -_callbackWithResult:keep:errorCode:errorMessage:` | **钉钉 JSAPI 定位回调**（参考开源钉钉打卡插件）：考勤 H5 走 `device.geolocation` 的 `get/start`，把回调字典里的 `latitude` / `longitude` / `accuracy` 改写为伪造值 |
 
 全部用 `objc/runtime.h` 的 `class_getInstanceMethod` + `method_setImplementation` 实现，**不需要 Substrate / Logos**，也无需链接任何私有框架。
 
@@ -67,20 +68,21 @@ cd D:/代码工坊/ZiyaoLocation
 git init
 git branch -M main
 git add .
-git commit -m "feat: 知遥定位 v1.0.1（钉钉 9.0.2）"
+git commit -m "feat: 知遥定位 v1.0.2（钉钉 9.0.2）"
 git remote add origin https://github.com/linjianyi1998/ZiyaoLocation.git
 git push -u origin main
 ```
 
 3. push 后 Actions 自动运行 `Build ZiyaoLocation`（`macos-15-intel` + Xcode `xcrun iphoneos clang`，`codesign` ad-hoc 伪签，Python 直接生成 `.deb`，**不依赖 brew / Theos / dpkg**），约 1~2 分钟。
-4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.0.1-buildN`**，包含：
-   - `ZiyaoLocation.dylib`（arm64 单架构，已伪签）
-   - `ZiyaoLocation_1.0.1_iphoneos-arm64.deb`
-   - `ZiyaoLocation_1.0.1.zip`（dylib + plist）
+4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.0.2-buildN`**，包含：
+   - `ZiyaoLocation.dylib`（arm64 单架构，已伪签，TrollFools 注入用这个）
+   - `ZiyaoLocation-hookonly.dylib`（排障版：只装 Hook、不建悬浮窗，用于判断闪退是否来自悬浮窗）
+   - `ZiyaoLocation_1.0.2_iphoneos-arm64.deb`
+   - `ZiyaoLocation_1.0.2.zip`（dylib + plist）
 5. 想要一键发布 Release：
 
 ```bash
-git tag v1.0.1 && git push origin v1.0.1
+git tag v1.0.2 && git push origin v1.0.2
 ```
 
 工作流检测到 `v*` tag 会用 `softprops/action-gh-release` 把 `.deb` / `.zip` 挂到 Release。
@@ -92,13 +94,13 @@ git tag v1.0.1 && git push origin v1.0.1
 先把 Artifact 解压，把 `.deb`（或 `.zip`）传到手机。三种方式任选：
 
 **方式 A：Filza 直接装 deb（推荐）**
-1. 用 Filza 打开 `ZiyaoLocation_1.0.1_iphoneos-arm64.deb` → 点右上角「安装」。
+1. 用 Filza 打开 `ZiyaoLocation_1.0.2_iphoneos-arm64.deb` → 点右上角「安装」。
 2. 回到桌面触发注销（Dopamine 里 Respring，或终端 `killall -9 SpringBoard`）。
 
 **方式 B：NewTerm / SSH 用 dpkg 装**
 
 ```bash
-dpkg -i /var/mobile/Documents/ZiyaoLocation_1.0.1_iphoneos-arm64.deb
+dpkg -i /var/mobile/Documents/ZiyaoLocation_1.0.2_iphoneos-arm64.deb
 killall -9 SpringBoard
 ```
 
@@ -133,7 +135,7 @@ killall -9 SpringBoard
 
 | 现象 | 排查 |
 |---|---|
-| TrollFools 注入后钉钉启动闪退 | ① TrollFools 里先把 `ZiyaoLocation.dylib` 移除并确认钉钉能正常打开（若仍闪退，是注入/重签把钉钉改坏，删除钉钉后用 TrollStore 重装再注入）；② 换 v1.0.1 及以后版本（构造器已不碰 UI / 偏好设置，悬浮窗等应用进入前台激活后才创建，带重试与异常保护）；③ 仍闪退就取崩溃日志：设置 → 隐私与安全性 → 分析与改进 → 分析数据 → 找 `DingTalk-*.ips` 最新一条，看 `exception` / `termination` 与线程 0 前几帧 |
+| TrollFools 注入后钉钉启动闪退 | ① TrollFools 里先把 `ZiyaoLocation.dylib` 移除并确认钉钉能正常打开（若仍闪退，是注入/重签把钉钉改坏，删除钉钉后用 TrollStore 重装再注入）；② 换 v1.0.2 及以后版本（构造器已不碰 UI / 偏好设置，悬浮窗等应用进入前台激活后才创建，带重试与异常保护）；③ 仍闪退就取崩溃日志：设置 → 隐私与安全性 → 分析与改进 → 分析数据 → 找 `DingTalk-*.ips` 最新一条，看 `exception` / `termination` 与线程 0 前几帧 |
 | 打开钉钉没有悬浮球 | 确认 `/var/jb/Library/TweakInject/` 下同时存在 `ZiyaoLocation.dylib` 与 `ZiyaoLocation.plist`；确认 ElleKit / tweak 注入开启；部分环境扫描的是 `/var/jb/usr/lib/TweakInject/`，可把两个文件复制一份过去再注销 |
 | 气泡出现但点开钉钉仍显示真实位置 | 先确认钉钉 Bundle ID 是 `com.laiwang.DingTalk`（Filza 进 `DingTalk.app/Info.plist` 看 `CFBundleIdentifier`）；再确认已点「应用并开启」且状态为绿色；打卡页面刷新一次（退出页面重进） |
 | 定位又跳回真实地点 | 钉钉走的高德网络定位（WiFi/基站）可能在两次推送间隙刷新，插件每秒覆盖一次；若仍抖动，可开启「深度伪装」（默认开），或在弱网/飞行模式下再试 |
@@ -141,7 +143,24 @@ killall -9 SpringBoard
 | 面板展开时钉钉点不动 | 属正常设计：展开时面板窗口是 keyWindow 并接管触摸，点「—」收起即可 |
 | 点「应用并开启」弹「坐标无效」 | 纬度范围 -90~90，经度 -180~180，必须是纯数字（小数点用 `.`） |
 
-## 八、说明
+## 八、排障：注入后钉钉启动闪退怎么查
+
+1. **先确认是不是注入本身的问题**：TrollFools → 钉钉 → 移除 `ZiyaoLocation.dylib` → 划掉钉钉后台重开。
+   - 移除后仍闪退：TrollFools 重签把钉钉改坏了，删掉钉钉后用 TrollStore 重装再注入。
+   - 移除后正常：继续第 2 步。
+2. **区分是悬浮窗还是 Hook**：TrollFools 注入 `ZiyaoLocation-hookonly.dylib`（只装 Hook、不建悬浮窗）。
+   - hookonly 也闪退 → 不是悬浮窗 UI 的问题，优先考虑钉钉对「多加载的 dylib / 主程序被改写」的检测（TrollFools 注入的 dylib 会出现在 `_dyld_image_count` 镜像枚举里，主程序页哈希也与官方不同），或把崩溃日志发我定位。
+   - hookonly 能正常进钉钉 → 问题在悬浮窗，换回完整版 `ZiyaoLocation.dylib` 并抓日志。
+3. **取崩溃日志**：设置 → 隐私与安全性 → 分析与改进 → 分析数据 → 搜 `DingTalk`，找最新一条 `DingTalk-*.ips`，重点看：`exception`（类型）、`termination`（reason）、`faultingThread` 以及该线程前 20 帧里是否出现 `ZiyaoLocation`。
+
+参考的开源实现（本项目 v1.0.2 起对照其 Hook 点）：
+
+- `zjjno/DingTalkHook`：Hook `LAActionResponse -_callbackWithResult:keep:errorCode:errorMessage:`，`pluginName == device.geolocation` 时改写回调字典的 `latitude/longitude/address...`
+- `xhzth7091/DingTalkOnlyGPS`：Hook `AMapLocationManager` 的 `locationManager:didUpdateLocations:` 替换为伪造 `CLLocation`
+- `hackxhj/DingTalkDaKa-Tweak.xm`：早期版本改 `DTMapViewSignInController -nearByPOIs` 里的 `AMapPOI` 坐标
+- 逆向分析文章（掘金/语雀）：实测钉钉考勤 H5 的定位请求链路 `LAPluginInstanceCollector -handleJavaScriptRequest:callback:` → `LAPLocationInfo` → `AMapLocationManager`，以及每版类名会变、需重新抓包/断点确认
+
+## 九、说明
 
 - 本插件仅供个人学习、技术研究与自己设备的调试使用，请勿用于违反钉钉服务条款或法律法规的场景。
 - 插件不联网、不上传任何数据，所有坐标只保存在钉钉本机容器内。

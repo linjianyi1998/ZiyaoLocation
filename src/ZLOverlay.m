@@ -1074,7 +1074,10 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
         return;
     }
     self.attempting = YES;
-    [self attemptAttach:8];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf attemptAttach:8];
+    });
 }
 
 - (void)attemptAttach:(NSInteger)remaining {

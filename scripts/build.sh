@@ -2,7 +2,8 @@
 #
 # 知遥定位 · 本地 / CI 通用构建脚本（需要 macOS + Xcode）
 # 产出：
-#   build/ZiyaoLocation.dylib                       （arm64 + arm64e 胖二进制，ldid 伪签）
+#   build/ZiyaoLocation.dylib                       （arm64 单架构，codesign/ldid 伪签）
+#   build/ZiyaoLocation-hookonly.dylib              （排障版：仅 Hook，无悬浮窗）
 #   build/ZiyaoLocation_1.0.0_iphoneos-arm64.deb    （Dopamine / 无根越狱安装包）
 #   build/ZiyaoLocation_1.0.0.zip                   （dylib + 过滤 plist，手动安装用）
 #
@@ -12,7 +13,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 NAME="ZiyaoLocation"
-VERSION="1.0.1"
+VERSION="1.0.2"
 BUNDLE_ID="com.zhiyao.zllocation"
 MIN_IOS="14.0"
 
@@ -57,16 +58,27 @@ build_arch() {
     "${SRC_FILES[@]}"
 }
 
-# v1.0.1：只产出 arm64 单架构（钉钉主程序为 arm64；单架构体积更小、避免胖二进制切片问题）
+# 只产出 arm64 单架构（钉钉主程序为 arm64；单架构体积更小、避免胖二进制切片问题）
 build_arch arm64
 cp "$OUT/$NAME-arm64.dylib" "$OUT/$NAME.dylib"
 
+# 排障用无窗口版：只安装 Hook，不创建任何悬浮窗（ZL_DISABLE_OVERLAY）
+echo "==> 编译排障版 $NAME-hookonly.dylib（无悬浮窗）..."
+xcrun --sdk iphoneos clang -arch arm64 "${COMMON_FLAGS[@]}" -DZL_DISABLE_OVERLAY \
+  -dynamiclib -install_name "@executable_path/Frameworks/$NAME-hookonly.dylib" \
+  -o "$OUT/$NAME-hookonly.dylib" \
+  "${SRC_FILES[@]}"
+
 if command -v ldid >/dev/null 2>&1; then
   echo "==> 伪签名 (ldid -S) ..."
-  ldid -S "$OUT/$NAME.dylib"
+  for sign_target in "$OUT/$NAME.dylib" "$OUT/$NAME-hookonly.dylib"; do
+    ldid -S "$sign_target"
+  done
 elif command -v codesign >/dev/null 2>&1; then
   echo "==> 伪签名 (codesign ad-hoc) ..."
-  codesign --force --sign - "$OUT/$NAME.dylib"
+  for sign_target in "$OUT/$NAME.dylib" "$OUT/$NAME-hookonly.dylib"; do
+    codesign --force --sign - "$sign_target"
+  done
 else
   echo "==> 未找到签名工具，跳过伪签名（真机注入前必须签名）"
 fi
@@ -108,6 +120,7 @@ cp "$ROOT/$NAME.plist" "$ZIP_DIR/$NAME.plist"
 echo ""
 echo "==> 构建完成："
 echo "    $OUT/$NAME.dylib"
+echo "    $OUT/$NAME-hookonly.dylib"
 echo "    $DEB_PATH"
 echo "    $OUT/${NAME}_${VERSION}.zip"
-ls -lh "$OUT/$NAME.dylib" "$DEB_PATH" "$OUT/${NAME}_${VERSION}.zip"
+ls -lh "$OUT/$NAME.dylib" "$OUT/$NAME-hookonly.dylib" "$DEB_PATH" "$OUT/${NAME}_${VERSION}.zip"

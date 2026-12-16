@@ -163,6 +163,15 @@
             @"ver"   : ZL_VERSION,
             @"date"  : @"2026-12-16",
             @"items" : @[
+                @"对照开源钉钉打卡插件，新增 JSAPI 定位回调 Hook：LAActionResponse -_callbackWithResult:keep:errorCode:errorMessage: 改写 device.geolocation 的 latitude / longitude / accuracy",
+                @"悬浮窗改为应用激活后延迟 1.2 秒再创建，进一步降低启动期干扰",
+                @"新增排障用无窗口版 ZiyaoLocation-hookonly.dylib（只装 Hook 不建悬浮窗，用于定位闪退来源）",
+            ],
+        },
+        @{
+            @"ver"   : @"1.0.1",
+            @"date"  : @"2026-12-16",
+            @"items" : @[
                 @"修复注入后启动闪退风险：构造器只安装 Hook，不初始化 UI / 偏好设置",
                 @"悬浮窗延后到应用进入前台激活后创建（失败重试），全程异常保护",
                 @"面板构建失败时自动放弃悬浮窗，不影响钉钉本体运行",
