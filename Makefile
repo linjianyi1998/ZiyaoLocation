@@ -8,7 +8,7 @@ THEOS_PACKAGE_SCHEME := rootless
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME := ZiyaoLocation
-ZiyaoLocation_FILES := src/ZiyaoLocation.m src/ZLConfig.m src/ZLLocation.m src/ZLOverlay.m
+ZiyaoLocation_FILES := src/ZiyaoLocation.m src/ZLConfig.m src/ZLLocation.m src/ZLAdvanced.m src/ZLOverlay.m
 ZiyaoLocation_CFLAGS := -fobjc-arc -I$(THEOS_PROJECT_DIR)/src
 ZiyaoLocation_FRAMEWORKS := Foundation UIKit CoreLocation CoreGraphics QuartzCore MapKit
 

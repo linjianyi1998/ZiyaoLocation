@@ -1,7 +1,7 @@
 # 知遥定位 · 钉钉 9.0.2 虚拟定位插件（iOS）
 
 - **作者**：知遥（GitHub：`linjianyi1998`）
-- **版本**：v1.2.0（build 20261216）
+- **版本**：v1.3.0（build 20261216）
 - **适配**：钉钉 9.0.2（Bundle ID：`com.laiwang.DingTalk`）
 - **目标环境**：iPhone 14 Pro · iOS 16.4.1 · Dopamine 无根越狱（`/var/jb`，arm64 / arm64e）
 - **产出**：`ZiyaoLocation.dylib` + `ZiyaoLocation.plist`（过滤注入钉钉）+ `.deb` 安装包
@@ -12,17 +12,21 @@
 
 1. **悬浮窗可视化操作**（不依赖「设置」App 的偏好面板）
    - 右侧悬浮球「遥」：可拖动，点按展开面板
-   - 面板顶部「知遥定位 v1.2.0」，可拖动标题栏移动
-   - 三个页签：**定位** / **更新日志** / **关于**
+   - 面板顶部「知遥定位 v1.3.0」，可拖动标题栏移动
+   - 四个页签：**定位** / **增强** / **更新日志** / **关于**
 2. **定位页**
    - 状态卡片：已开启/未开启、当前伪装坐标、精度
    - 纬度 / 经度 / 精度（米）输入框（数字键盘 + 顶部「完成」按钮）
    - 「应用并开启」/「更新坐标」与「停止还原」
    - 常用地点列表（内置 6 个）：**点按即应用并开启**，**长按删除**，支持「＋ 将当前坐标保存为预设」（最多 10 条）
    - **地图选点**：点「地图选点 · 拖动地图选择位置」打开地图浮层 → 拖动地图让中心准星对准目标 → 底部实时显示中心坐标 → 「使用此位置」保存并开启（也有「回到当前」「取消」；首次点开才创建 `MKMapView`，不影响启动）
-3. **更新日志页**：按版本列出改动
-4. **关于页**：头像「遥」、作者「知遥」、版本 / 适配 / 注入方式 / GitHub
-5. 配置持久化：写入钉钉容器内 `NSUserDefaults`（suite：`com.zhiyao.zllocation`），重启钉钉后保持上次状态与预设
+3. **增强页（v1.3.0）**
+   - **消息防撤回**开关：对方撤回时保留原消息气泡（参考开源 `DingDingPod`：`DTBizMessage.recallStatus` 强制 0 + `DTMessageControllerDataSource -setMessages:` 还原历史撤回 + `YYLabel` 提示文案改写）；开关下方实时显示三个 Hook 是否安装成功，类名变化时显示「未找到」
+   - **自动发消息（钉钉群机器人 Webhook）**：填 Webhook 地址、发送内容、间隔（≥10 秒，默认 60）→「保存并开启」；钉钉前台运行时定时 POST 文本消息到指定群；「停止发送」立即停；显示运行状态与上次结果
+   - **运行诊断**：「导出诊断到 Documents/zll_diag.txt」，列出钉钉消息相关类名/方法，防撤回未命中时发给作者做版本适配
+4. **更新日志页**：按版本列出改动
+5. **关于页**：头像「遥」、作者「知遥」、版本 / 适配 / 注入方式 / GitHub
+6. 配置持久化：写入钉钉容器内 `NSUserDefaults`（suite：`com.zhiyao.zllocation`），重启钉钉后保持上次状态与预设
 
 ## 二、注入与 Hook 原理
 
@@ -36,6 +40,8 @@
 | 6 | `-[CLLocation coordinate / altitude / horizontalAccuracy / verticalAccuracy / speed / course / timestamp]` | **深度伪装**：应用直接读 `CLLocation` 属性也只看到伪造值 |
 | 7 | `AMapLocationManager startUpdatingLocation / stopUpdatingLocation / location` | **高德定位兼容**：1s 定时向 `amapLocationManager:didUpdateLocation:(reGeocode:)` 推送伪造位置，压过高德网络定位结果 |
 | 8 | `LAActionResponse -_callbackWithResult:keep:errorCode:errorMessage:` | **钉钉 JSAPI 定位回调**（参考开源钉钉打卡插件）：考勤 H5 走 `device.geolocation` 的 `get/start`，把回调字典里的 `latitude` / `longitude` / `accuracy` 改写为伪造值 |
+| 9 | `DTBizMessage -setRecallStatus:` / `DTMessageControllerDataSource -setMessages:` / `YYLabel -setAttributedText:` | **消息防撤回**（v1.3.0，参考 `WJustin/DingDingPod`）：`antiRecall` 开启时，非自己发送的消息 `recallStatus` 强制 0；数据源加载时把已撤回历史消息 `recallStatus` 清 0 保留原气泡；撤回提示文案改写为「试图撤回一条消息（已拦截）」。类不存在时静默跳过，增强页显示「未找到」 |
+| 10 | 钉钉群机器人 Webhook（`https://oapi.dingtalk.com/robot/send?access_token=…`） | **自动发消息**（v1.3.0）：1s 定时器，`autoSendEnabled` 且钉钉前台活跃时按 `autoSendInterval`（≥10s）POST `{"msgtype":"text","text":{"content":…}}`；状态栏显示上次成功/失败 |
 
 全部用 `objc/runtime.h` 的 `class_getInstanceMethod` + `method_setImplementation` 实现，**不需要 Substrate / Logos**，也无需链接任何私有框架。
 
@@ -52,6 +58,7 @@ ZiyaoLocation/
 │   ├── ZLCommon.h                # 版本/作者/宏
 │   ├── ZLConfig.h / ZLConfig.m   # 配置、预设地点、更新日志数据
 │   ├── ZLLocation.h / ZLLocation.m # 定位 Hook 核心
+│   ├── ZLAdvanced.h / ZLAdvanced.m # 防撤回 / 自动发消息 / 运行诊断（v1.3.0）
 │   ├── ZLOverlay.h / ZLOverlay.m # 悬浮球 + 面板 UI
 │   └── ZiyaoLocation.m           # 入口（constructor）
 ├── ZiyaoLocation.plist           # 注入过滤器（只注入钉钉）
@@ -69,22 +76,22 @@ cd D:/代码工坊/ZiyaoLocation
 git init
 git branch -M main
 git add .
-git commit -m "feat: 知遥定位 v1.2.0（钉钉 9.0.2）"
+git commit -m "feat: 知遥定位 v1.3.0（钉钉 9.0.2）"
 git remote add origin https://github.com/linjianyi1998/ZiyaoLocation.git
 git push -u origin main
 ```
 
 3. push 后 Actions 自动运行 `Build ZiyaoLocation`（`macos-15-intel` + Xcode `xcrun iphoneos clang`，`codesign` ad-hoc 伪签，Python 直接生成 `.deb`，**不依赖 brew / Theos / dpkg**），约 1~2 分钟。
-4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.2.0-buildN`**，包含：
+4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.3.0-buildN`**，包含：
    - `ZiyaoLocation.dylib`（arm64 单架构，已伪签，TrollFools 注入用这个）
    - `ZiyaoLocation-hookonly.dylib`（排障版：只装 Hook、不建悬浮窗，用于判断闪退是否来自悬浮窗）
    - `ZiyaoLocation-diag1-config.dylib` / `ZiyaoLocation-diag2-emptyview.dylib` / `ZiyaoLocation-diag3-uiheld.dylib`（v1.1.2 分段排障版，见「八、排障」）
-   - `ZiyaoLocation_1.2.0_iphoneos-arm64.deb`
-   - `ZiyaoLocation_1.2.0.zip`（dylib + plist）
+   - `ZiyaoLocation_1.3.0_iphoneos-arm64.deb`
+   - `ZiyaoLocation_1.3.0.zip`（dylib + plist）
 5. 想要一键发布 Release：
 
 ```bash
-git tag v1.2.0 && git push origin v1.2.0
+git tag v1.3.0 && git push origin v1.3.0
 ```
 
 工作流检测到 `v*` tag 会用 `softprops/action-gh-release` 把 `.deb` / `.zip` 挂到 Release。
@@ -96,13 +103,13 @@ git tag v1.2.0 && git push origin v1.2.0
 先把 Artifact 解压，把 `.deb`（或 `.zip`）传到手机。三种方式任选：
 
 **方式 A：Filza 直接装 deb（推荐）**
-1. 用 Filza 打开 `ZiyaoLocation_1.2.0_iphoneos-arm64.deb` → 点右上角「安装」。
+1. 用 Filza 打开 `ZiyaoLocation_1.3.0_iphoneos-arm64.deb` → 点右上角「安装」。
 2. 回到桌面触发注销（Dopamine 里 Respring，或终端 `killall -9 SpringBoard`）。
 
 **方式 B：NewTerm / SSH 用 dpkg 装**
 
 ```bash
-dpkg -i /var/mobile/Documents/ZiyaoLocation_1.2.0_iphoneos-arm64.deb
+dpkg -i /var/mobile/Documents/ZiyaoLocation_1.3.0_iphoneos-arm64.deb
 killall -9 SpringBoard
 ```
 
@@ -163,7 +170,13 @@ killall -9 SpringBoard
    - hookonly 能正常进钉钉 → 问题在悬浮窗，换回完整版 `ZiyaoLocation.dylib` 并抓日志。
 3. **取崩溃日志**：设置 → 隐私与安全性 → 分析与改进 → 分析数据 → 搜 `DingTalk`，找最新一条 `DingTalk-*.ips`，重点看：`exception`（类型）、`termination`（reason）、`faultingThread` 以及该线程前 20 帧里是否出现 `ZiyaoLocation`。
 
-参考的开源实现（本项目 v1.1.2 起对照其 Hook 点）：
+参考的开源实现（防撤回 v1.3.0 新增对照）：
+
+- `WJustin/DingDingPod`（iOS 钉钉防撤回/抢红包，2018，MonkeyDev/CaptainHook）：`DTBizMessage.recallStatus`/`isMine`/`content`，`DTMessageControllerDataSource -setMessages:`（克隆原消息 + recallStatus 标记），`DTMessageBaseViewController -receivedMessageNoticeUpdateNotification:`，`YYLabel -setAttributedText:` 改「撤回了一条消息」文案；`DTRedEnvelopServiceIMP -pickRedEnvelopCluster:clusterId:successBlock:failureBlock:` 抢红包
+- `DingTalkPlus` / `Xposed-Rimet`（Android Xposed，可参考功能设计）：防撤回由协议层/数据库保留原文；自动回复按关键词/全部消息触发、带冷却与范围；自动已读、红点清理、定位模拟等
+- Android 版类名为混淆后的 smali 名（`MessageDs.recall` 等），不可直接用于 iOS，只作机制对照
+
+参考的开源实现（定位/JSAPI，v1.0.2 起）：
 
 - `zjjno/DingTalkHook`：Hook `LAActionResponse -_callbackWithResult:keep:errorCode:errorMessage:`，`pluginName == device.geolocation` 时改写回调字典的 `latitude/longitude/address...`
 - `xhzth7091/DingTalkOnlyGPS`：Hook `AMapLocationManager` 的 `locationManager:didUpdateLocations:` 替换为伪造 `CLLocation`

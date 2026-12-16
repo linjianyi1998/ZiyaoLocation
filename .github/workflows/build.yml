@@ -29,7 +29,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ZiyaoLocation-v1.2.0-build${{ github.run_number }}
+          name: ZiyaoLocation-v1.3.0-build${{ github.run_number }}
           path: |
             build/ZiyaoLocation.dylib
             build/ZiyaoLocation-hookonly.dylib

@@ -103,6 +103,19 @@
     NSNumber *acc = [defaults objectForKey:@"accuracy"];
     self.accuracy = (acc && acc.doubleValue > 0) ? acc.doubleValue : 10.0;
 
+    NSNumber *antiRecall = [defaults objectForKey:@"antiRecall"];
+    self.antiRecall = antiRecall ? antiRecall.boolValue : YES;
+
+    NSNumber *autoEnabled = [defaults objectForKey:@"autoSendEnabled"];
+    self.autoSendEnabled = autoEnabled ? autoEnabled.boolValue : NO;
+    id webhook = [defaults objectForKey:@"autoSendWebhook"];
+    self.autoSendWebhook = [webhook isKindOfClass:[NSString class]] ? webhook : @"";
+    id content = [defaults objectForKey:@"autoSendContent"];
+    self.autoSendContent = [content isKindOfClass:[NSString class]] ? content : @"";
+    NSNumber *interval = [defaults objectForKey:@"autoSendInterval"];
+    double intervalValue = interval ? interval.doubleValue : 60.0;
+    self.autoSendInterval = intervalValue >= 10.0 ? intervalValue : 60.0;
+
     [_presets removeAllObjects];
     id rawPresets = [defaults objectForKey:@"presets"];
     if ([rawPresets isKindOfClass:[NSArray class]]) {
@@ -128,6 +141,12 @@
     [defaults setObject:@(self.latitude) forKey:@"latitude"];
     [defaults setObject:@(self.longitude) forKey:@"longitude"];
     [defaults setObject:@(self.accuracy) forKey:@"accuracy"];
+
+    [defaults setObject:@(self.antiRecall) forKey:@"antiRecall"];
+    [defaults setObject:@(self.autoSendEnabled) forKey:@"autoSendEnabled"];
+    [defaults setObject:(self.autoSendWebhook ?: @"") forKey:@"autoSendWebhook"];
+    [defaults setObject:(self.autoSendContent ?: @"") forKey:@"autoSendContent"];
+    [defaults setObject:@(self.autoSendInterval) forKey:@"autoSendInterval"];
 
     NSMutableArray *list = [NSMutableArray array];
     for (ZLPreset *preset in _presets) {
@@ -161,6 +180,16 @@
     return @[
         @{
             @"ver"   : ZL_VERSION,
+            @"date"  : @"2026-12-16",
+            @"items" : @[
+                @"新增「增强」页：消息防撤回开关、自动发消息（钉钉群机器人 Webhook）、运行诊断导出",
+                @"防撤回参考开源 iOS 钉钉插件 DingDingPod：Hook DTBizMessage -setRecallStatus:（非自己的消息强制 0）、DTMessageControllerDataSource -setMessages:（历史已撤回消息还原 recallStatus=0）、YYLabel -setAttributedText:（撤回提示改写为「试图撤回一条消息（已拦截）」）",
+                @"自动发消息：填群机器人 Webhook + 内容 + 间隔（≥10 秒，默认 60），开启后定时 POST 文本消息，可随时停止；仅钉钉前台运行时触发",
+                @"「导出诊断到 Documents/zll_diag.txt」：列出钉钉消息相关类名/方法（供类名变化时适配）；防撤回类未找到时界面显示「未找到」",
+            ],
+        },
+        @{
+            @"ver"   : @"1.2.0",
             @"date"  : @"2026-12-16",
             @"items" : @[
                 @"新增「地图选点」：点定位页按钮打开系统地图，拖动地图让中心准星对准目标位置，底部实时显示中心坐标",

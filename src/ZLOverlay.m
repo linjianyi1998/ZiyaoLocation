@@ -22,6 +22,7 @@
 #import "ZLCommon.h"
 #import "ZLConfig.h"
 #import "ZLLocation.h"
+#import "ZLAdvanced.h"
 #import <QuartzCore/QuartzCore.h>
 #import <MapKit/MapKit.h>
 
@@ -99,6 +100,14 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 @property (nonatomic, strong) UILabel *mapCoordLabel;
 @property (nonatomic, assign) CGPoint mapCenter;
 
+// 增强页（v1.3.0）
+@property (nonatomic, strong) UISwitch *antiRecallSwitch;
+@property (nonatomic, strong) UILabel *antiRecallStatusLabel;
+@property (nonatomic, strong) UITextField *autoWebhookField;
+@property (nonatomic, strong) UITextField *autoContentField;
+@property (nonatomic, strong) UITextField *autoIntervalField;
+@property (nonatomic, strong) UILabel *autoSendStatusLabel;
+
 @property (nonatomic, assign) BOOL collapsed;
 @property (nonatomic, assign) BOOL failed;
 @property (nonatomic, assign) CGPoint panelCenter;
@@ -120,11 +129,13 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         _collapsed = YES;
         @try {
+            ZLInstallAdvancedHooks();
             [self buildPanel];
             [self buildBubble];
             [self applyTabIndex:0];
             [self reloadState];
             [self applyCollapsedState];
+            ZLSyncAutoSendTimer();
         } @catch (__unused NSException *exception) {
             for (UIView *view in [self.subviews copy]) {
                 [view removeFromSuperview];
@@ -236,7 +247,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     [header addGestureRecognizer:headerPan];
 
     // ---- 分段页签 ----
-    UISegmentedControl *segment = [[UISegmentedControl alloc] initWithItems:@[@"定位", @"更新日志", @"关于"]];
+    UISegmentedControl *segment = [[UISegmentedControl alloc] initWithItems:@[@"定位", @"增强", @"更新日志", @"关于"]];
     segment.translatesAutoresizingMaskIntoConstraints = NO;
     segment.selectedSegmentIndex = 0;
     segment.selectedSegmentTintColor = ZLAccentColor();
@@ -261,6 +272,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
     NSArray<UIView *> *pageViews = @[
         [self buildLocationPage],
+        [self buildEnhancePage],
         [self buildLogPage],
         [self buildAboutPage],
     ];
@@ -323,6 +335,10 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 }
 
 - (UITextField *)makeField:(NSString *)placeholder {
+    return [self makeField:placeholder keyboard:UIKeyboardTypeDecimalPad];
+}
+
+- (UITextField *)makeField:(NSString *)placeholder keyboard:(UIKeyboardType)keyboard {
     UITextField *field = [[UITextField alloc] init];
     field.translatesAutoresizingMaskIntoConstraints = NO;
     field.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.07];
@@ -333,7 +349,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     field.textColor = ZLTextColor();
     field.tintColor = ZLAccentColor();
     field.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightMedium];
-    field.keyboardType = UIKeyboardTypeDecimalPad;
+    field.keyboardType = keyboard;
     field.returnKeyType = UIReturnKeyDone;
     field.clearButtonMode = UITextFieldViewModeWhileEditing;
     field.delegate = self;
@@ -515,6 +531,137 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     [addPresetButton.heightAnchor constraintEqualToConstant:36].active = YES;
     [addPresetButton addTarget:self action:@selector(addPresetTapped) forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:addPresetButton];
+
+    UILabel *footer = ZLMakeLabel([NSString stringWithFormat:@"作者：%@  ·  v%@", ZL_AUTHOR, ZL_VERSION],
+                                  [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
+                                  ZLHex(0x5F6B7A, 1.0));
+    footer.textAlignment = NSTextAlignmentCenter;
+    [stack addArrangedSubview:footer];
+
+    return [self wrapScrollPageWithStack:stack];
+}
+
+#pragma mark 构建：增强页（防撤回 / 自动发消息 / 诊断）
+
+- (UIScrollView *)buildEnhancePage {
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 12;
+    stack.alignment = UIStackViewAlignmentFill;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+
+    // ---- 消息防撤回 ----
+    UILabel *antiTitle = ZLMakeLabel(@"消息防撤回",
+                                     [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
+                                     ZLTextColor());
+    [stack addArrangedSubview:antiTitle];
+
+    UIView *antiCard = [[UIView alloc] init];
+    antiCard.translatesAutoresizingMaskIntoConstraints = NO;
+    antiCard.backgroundColor = ZLCard2Color();
+    antiCard.layer.cornerRadius = 12;
+    antiCard.layer.cornerCurve = kCACornerCurveContinuous;
+    [stack addArrangedSubview:antiCard];
+
+    UILabel *antiLabel = ZLMakeLabel(@"对方撤回消息时保留原消息内容",
+                                     [UIFont systemFontOfSize:13 weight:UIFontWeightMedium],
+                                     ZLTextColor());
+    antiLabel.adjustsFontSizeToFitWidth = YES;
+    antiLabel.minimumScaleFactor = 0.75;
+    [antiCard addSubview:antiLabel];
+
+    UISwitch *antiSwitch = [[UISwitch alloc] init];
+    antiSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    antiSwitch.onTintColor = ZLAccentColor();
+    antiSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    [antiSwitch addTarget:self action:@selector(antiRecallChanged:) forControlEvents:UIControlEventValueChanged];
+    [antiCard addSubview:antiSwitch];
+    self.antiRecallSwitch = antiSwitch;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [antiCard.heightAnchor constraintEqualToConstant:48],
+        [antiLabel.leadingAnchor constraintEqualToAnchor:antiCard.leadingAnchor constant:12],
+        [antiLabel.trailingAnchor constraintLessThanOrEqualToAnchor:antiSwitch.leadingAnchor constant:-6],
+        [antiLabel.centerYAnchor constraintEqualToAnchor:antiCard.centerYAnchor],
+        [antiSwitch.trailingAnchor constraintEqualToAnchor:antiCard.trailingAnchor constant:-10],
+        [antiSwitch.centerYAnchor constraintEqualToAnchor:antiCard.centerYAnchor],
+    ]];
+
+    UILabel *antiStatus = ZLMakeLabel(@"", [UIFont systemFontOfSize:11 weight:UIFontWeightRegular], ZLSubColor());
+    antiStatus.numberOfLines = 0;
+    [stack addArrangedSubview:antiStatus];
+    self.antiRecallStatusLabel = antiStatus;
+
+    // ---- 自动发消息 ----
+    UILabel *autoTitle = ZLMakeLabel(@"自动发消息（钉钉群机器人 Webhook）",
+                                     [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
+                                     ZLTextColor());
+    [stack addArrangedSubview:autoTitle];
+
+    UITextField *webhookField = [self makeField:@"Webhook 地址 https://oapi.dingtalk.com/robot/send?access_token=…"
+                                       keyboard:UIKeyboardTypeURL];
+    webhookField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    webhookField.autocorrectionType = UITextAutocorrectionTypeNo;
+    webhookField.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
+    [webhookField.heightAnchor constraintEqualToConstant:40].active = YES;
+    self.autoWebhookField = webhookField;
+    [stack addArrangedSubview:webhookField];
+
+    UITextField *contentField = [self makeField:@"发送内容（机器人安全设置含关键词时需带上关键词）"
+                                       keyboard:UIKeyboardTypeDefault];
+    contentField.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    [contentField.heightAnchor constraintEqualToConstant:40].active = YES;
+    self.autoContentField = contentField;
+    [stack addArrangedSubview:contentField];
+
+    UITextField *intervalField = [self makeField:@"发送间隔（秒，≥10，默认 60）"
+                                        keyboard:UIKeyboardTypeDecimalPad];
+    [intervalField.heightAnchor constraintEqualToConstant:40].active = YES;
+    self.autoIntervalField = intervalField;
+    [stack addArrangedSubview:intervalField];
+
+    UIButton *saveAuto = ZLMakeButton(@"保存并开启", ZLAccentColor(), [UIColor blackColor], 11);
+    [saveAuto addTarget:self action:@selector(autoSendSaveTapped) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *stopAuto = ZLMakeButton(@"停止发送", ZLHex(0x252B36, 1.0), ZLTextColor(), 11);
+    [stopAuto addTarget:self action:@selector(autoSendStopTapped) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *autoButtons = [[UIStackView alloc] initWithArrangedSubviews:@[saveAuto, stopAuto]];
+    autoButtons.axis = UILayoutConstraintAxisHorizontal;
+    autoButtons.spacing = 10;
+    autoButtons.distribution = UIStackViewDistributionFillEqually;
+    autoButtons.translatesAutoresizingMaskIntoConstraints = NO;
+    [autoButtons.heightAnchor constraintEqualToConstant:40].active = YES;
+    [stack addArrangedSubview:autoButtons];
+
+    UILabel *autoStatus = ZLMakeLabel(@"", [UIFont systemFontOfSize:11 weight:UIFontWeightRegular], ZLSubColor());
+    autoStatus.numberOfLines = 0;
+    [stack addArrangedSubview:autoStatus];
+    self.autoSendStatusLabel = autoStatus;
+
+    UILabel *autoHint = ZLMakeLabel(@"通过钉钉群「自定义机器人」往指定群发消息；仅钉钉在前台运行时触发（间隔最小 10 秒）。Webhook 需含 access_token。",
+                                    [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
+                                    ZLHex(0x5F6B7A, 1.0));
+    autoHint.numberOfLines = 0;
+    [stack addArrangedSubview:autoHint];
+
+    // ---- 运行诊断 ----
+    UILabel *diagTitle = ZLMakeLabel(@"运行诊断",
+                                     [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
+                                     ZLTextColor());
+    [stack addArrangedSubview:diagTitle];
+
+    UIButton *diagButton = ZLMakeButton(@"导出诊断到 Documents/zll_diag.txt", ZLHex(0x1B2029, 1.0), ZLSubColor(), 9);
+    diagButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    diagButton.layer.borderWidth = 1.0;
+    diagButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.18].CGColor;
+    [diagButton.heightAnchor constraintEqualToConstant:36].active = YES;
+    [diagButton addTarget:self action:@selector(exportDiagTapped) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:diagButton];
+
+    UILabel *diagHint = ZLMakeLabel(@"若上方防撤回显示「未找到」，把导出的诊断文件发给作者，按钉钉 9.0.2 实际类名适配。",
+                                    [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
+                                    ZLHex(0x5F6B7A, 1.0));
+    diagHint.numberOfLines = 0;
+    [stack addArrangedSubview:diagHint];
 
     UILabel *footer = ZLMakeLabel([NSString stringWithFormat:@"作者：%@  ·  v%@", ZL_AUTHOR, ZL_VERSION],
                                   [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
@@ -765,6 +912,32 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
     [self.applyButton setTitle:(on ? @"更新坐标" : @"应用并开启") forState:UIControlStateNormal];
     self.bubble.backgroundColor = on ? ZLHex(0x1F9D63, 0.97) : ZLHex(0x2A303B, 0.97);
+
+    // 增强页状态同步
+    if (self.antiRecallSwitch) {
+        self.antiRecallSwitch.on = config.antiRecall;
+    }
+    if (self.antiRecallStatusLabel) {
+        self.antiRecallStatusLabel.text = ZLAdvancedStatusText();
+    }
+    if (self.autoWebhookField && !self.autoWebhookField.isFirstResponder) {
+        self.autoWebhookField.text = config.autoSendWebhook;
+    }
+    if (self.autoContentField && !self.autoContentField.isFirstResponder) {
+        self.autoContentField.text = config.autoSendContent;
+    }
+    if (self.autoIntervalField && !self.autoIntervalField.isFirstResponder) {
+        self.autoIntervalField.text = [NSString stringWithFormat:@"%.0f", config.autoSendInterval];
+    }
+    if (self.autoSendStatusLabel) {
+        NSString *runText = config.autoSendEnabled
+            ? [NSString stringWithFormat:@"运行中 · 每 %.0f 秒发送一次", config.autoSendInterval]
+            : @"已停止";
+        NSString *last = ZLAutoSendLastStatus();
+        self.autoSendStatusLabel.text = last.length > 0
+            ? [NSString stringWithFormat:@"%@  ·  %@", runText, last]
+            : runText;
+    }
 
     [self rebuildPresets];
 }
@@ -1083,6 +1256,68 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     [self endEditing:YES];
 }
 
+#pragma mark 增强页操作（防撤回 / 自动发消息 / 诊断）
+
+- (void)antiRecallChanged:(UISwitch *)sender {
+    ZLConfig *config = [ZLConfig shared];
+    config.antiRecall = sender.on;
+    if (sender.on) {
+        ZLInstallAdvancedHooks();
+    }
+    [config save];
+    if (self.antiRecallStatusLabel) {
+        self.antiRecallStatusLabel.text = ZLAdvancedStatusText();
+    }
+}
+
+- (void)autoSendSaveTapped {
+    [self endEditing:YES];
+    NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSString *webhook = [self.autoWebhookField.text stringByTrimmingCharactersInSet:whitespace];
+    NSString *content = [self.autoContentField.text stringByTrimmingCharactersInSet:whitespace];
+    if (webhook.length == 0 || content.length == 0) {
+        [self showAlertWithTitle:@"请填写完整" message:@"需要填写群机器人 Webhook 地址和发送内容。"];
+        return;
+    }
+    NSURL *url = [NSURL URLWithString:webhook];
+    if (!url || url.scheme.length == 0 || url.host.length == 0) {
+        [self showAlertWithTitle:@"Webhook 无效"
+                         message:@"地址应类似 https://oapi.dingtalk.com/robot/send?access_token=xxxx"];
+        return;
+    }
+    double interval = [self.autoIntervalField.text doubleValue];
+    if (interval < 10.0) {
+        interval = 60.0;
+    }
+    ZLConfig *config = [ZLConfig shared];
+    config.autoSendWebhook = webhook;
+    config.autoSendContent = content;
+    config.autoSendInterval = interval;
+    config.autoSendEnabled = YES;
+    [config save];
+    ZLAutoSendResetSchedule();
+    ZLSyncAutoSendTimer();
+    [self reloadState];
+}
+
+- (void)autoSendStopTapped {
+    [self endEditing:YES];
+    ZLConfig *config = [ZLConfig shared];
+    config.autoSendEnabled = NO;
+    [config save];
+    [self reloadState];
+}
+
+- (void)exportDiagTapped {
+    [self endEditing:YES];
+    NSString *path = ZLExportRuntimeDiagnostics();
+    if (path.length > 0) {
+        [self showAlertWithTitle:@"诊断已导出" message:path];
+    } else {
+        [self showAlertWithTitle:@"导出失败" message:@"无法写入 Documents 目录。"];
+    }
+}
+
 #pragma mark 输入校验与弹窗
 
 - (UIViewController *)topPresenter {
@@ -1385,6 +1620,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
         });
         return;
     }
+    ZLInstallAdvancedHooks();
     UIWindow *window = [self targetWindow];
     if (!window) {
         return;

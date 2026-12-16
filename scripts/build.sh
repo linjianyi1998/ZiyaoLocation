@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 NAME="ZiyaoLocation"
-VERSION="1.2.0"
+VERSION="1.3.0"
 BUNDLE_ID="com.zhiyao.zllocation"
 MIN_IOS="14.0"
 

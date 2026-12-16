@@ -21,6 +21,14 @@
 @property (nonatomic, assign) double latitude;    // 伪装纬度
 @property (nonatomic, assign) double longitude;   // 伪装经度
 @property (nonatomic, assign) double accuracy;    // 水平/垂直精度（米）
+
+// ---- 增强功能（v1.3.0）----
+@property (nonatomic, assign) BOOL antiRecall;           // 消息防撤回
+@property (nonatomic, assign) BOOL autoSendEnabled;      // 自动发消息（钉钉群机器人 Webhook）
+@property (nonatomic, copy) NSString *autoSendWebhook;   // 群机器人 Webhook 地址
+@property (nonatomic, copy) NSString *autoSendContent;   // 发送内容
+@property (nonatomic, assign) double autoSendInterval;   // 发送间隔（秒，>=10）
+
 @property (nonatomic, strong, readonly) NSArray<ZLPreset *> *presets; // 常用地点
 
 + (instancetype)shared;
