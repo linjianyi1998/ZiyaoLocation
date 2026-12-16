@@ -23,10 +23,13 @@
 #import "ZLConfig.h"
 #import "ZLLocation.h"
 #import <QuartzCore/QuartzCore.h>
+#import <MapKit/MapKit.h>
 
 #define ZL_PANEL_W 322.0
 #define ZL_PANEL_H 566.0
 #define ZL_BUBBLE   58.0
+#define ZL_MAP_W   322.0
+#define ZL_MAP_H   500.0
 
 #pragma mark - 颜色与控件工厂
 
@@ -67,7 +70,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 #pragma mark - 浮层宿主视图
 
 /// 宿主在钉钉窗口内，全屏透明；面板/悬浮球以外的空白区域返回 nil 让触摸穿透给钉钉
-@interface ZLPassView : UIView <UITextFieldDelegate>
+@interface ZLPassView : UIView <UITextFieldDelegate, MKMapViewDelegate>
 - (void)reloadState;
 @end
 
@@ -89,6 +92,12 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 @property (nonatomic, strong) UIButton *applyButton;
 @property (nonatomic, strong) UIButton *stopButton;
 @property (nonatomic, strong) UIStackView *presetStack;
+
+// 地图选点（首次使用时才创建 MKMapView）
+@property (nonatomic, strong) UIView *mapContainer;
+@property (nonatomic, strong) MKMapView *mapView;
+@property (nonatomic, strong) UILabel *mapCoordLabel;
+@property (nonatomic, assign) CGPoint mapCenter;
 
 @property (nonatomic, assign) BOOL collapsed;
 @property (nonatomic, assign) BOOL failed;
@@ -147,6 +156,22 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     self.panel.center = [self clampedPanelCenter];
     self.bubble.bounds = CGRectMake(0, 0, ZL_BUBBLE, ZL_BUBBLE);
     self.bubble.center = [self clampedBubbleCenter];
+    if (self.mapContainer) {
+        if (self.mapCenter.x == 0.0 && self.mapCenter.y == 0.0) {
+            self.mapCenter = self.panelCenter;
+        }
+        self.mapContainer.bounds = CGRectMake(0, 0, ZL_MAP_W, ZL_MAP_H);
+        self.mapContainer.center = [self clampedMapCenter];
+    }
+}
+
+- (CGPoint)clampedMapCenter {
+    CGSize size = self.bounds.size;
+    CGFloat halfW = ZL_MAP_W / 2.0;
+    CGFloat halfH = ZL_MAP_H / 2.0;
+    CGFloat x = MAX(halfW + 4.0, MIN(size.width - halfW - 4.0, self.mapCenter.x));
+    CGFloat y = MAX(halfH + 4.0, MIN(size.height - halfH - 4.0, self.mapCenter.y));
+    return CGPointMake(x, y);
 }
 
 - (CGPoint)clampedPanelCenter {
@@ -399,6 +424,15 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     self.statusLabel = statusLabel;
     self.accLabel = accLabel;
     self.coordLabel = coordLabel;
+
+    // ---- 地图选点按钮 ----
+    UIButton *mapButton = ZLMakeButton(@"地图选点 · 拖动地图选择位置", ZLHex(0x1B2029, 1.0), ZLAccentColor(), 11);
+    mapButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    mapButton.layer.borderWidth = 1.0;
+    mapButton.layer.borderColor = ZLHex(0x2ED47A, 0.55).CGColor;
+    [mapButton.heightAnchor constraintEqualToConstant:36].active = YES;
+    [mapButton addTarget:self action:@selector(mapButtonTapped) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:mapButton];
 
     // ---- 输入区 ----
     UILabel *inputTitle = ZLMakeLabel(@"纬度 / 经度 / 精度（米）",
@@ -769,6 +803,230 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
         [self.presetStack addArrangedSubview:button];
     }];
+}
+
+#pragma mark 地图选点
+
+- (void)buildMapPicker {
+    UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, ZL_MAP_W, ZL_MAP_H)];
+    container.backgroundColor = ZLCardColor();
+    container.layer.cornerRadius = 18;
+    container.layer.cornerCurve = kCACornerCurveContinuous;
+    container.layer.borderWidth = 0.8;
+    container.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+    container.layer.shadowColor = [UIColor blackColor].CGColor;
+    container.layer.shadowOpacity = 0.45;
+    container.layer.shadowRadius = 22;
+    container.layer.shadowOffset = CGSizeMake(0, 10);
+    container.translatesAutoresizingMaskIntoConstraints = YES;
+    container.hidden = YES;
+    [self addSubview:container];
+    self.mapContainer = container;
+
+    // 顶部标题
+    UILabel *title = ZLMakeLabel(@"地图选点", [UIFont systemFontOfSize:16 weight:UIFontWeightBold], ZLTextColor());
+    [container addSubview:title];
+    UILabel *sub = ZLMakeLabel(@"拖动地图，准星对准目标位置", [UIFont systemFontOfSize:11 weight:UIFontWeightRegular], ZLSubColor());
+    [container addSubview:sub];
+
+    UIButton *closeButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    closeButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [closeButton setTitle:@"✕" forState:UIControlStateNormal];
+    [closeButton setTitleColor:ZLSubColor() forState:UIControlStateNormal];
+    closeButton.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
+    closeButton.backgroundColor = ZLCard2Color();
+    closeButton.layer.cornerRadius = 13;
+    closeButton.layer.cornerCurve = kCACornerCurveContinuous;
+    [closeButton addTarget:self action:@selector(mapCancelTapped) forControlEvents:UIControlEventTouchUpInside];
+    [container addSubview:closeButton];
+
+    // 地图
+    MKMapView *map = [[MKMapView alloc] init];
+    map.translatesAutoresizingMaskIntoConstraints = NO;
+    map.delegate = self;
+    map.rotateEnabled = NO;
+    map.pitchEnabled = NO;
+    map.showsCompass = NO;
+    map.showsUserLocation = NO;
+    [container addSubview:map];
+    self.mapView = map;
+
+    // 中心准星（不接收触摸，让手势传给地图）
+    UIView *ring = [[UIView alloc] init];
+    ring.translatesAutoresizingMaskIntoConstraints = NO;
+    ring.userInteractionEnabled = NO;
+    ring.layer.cornerRadius = 13;
+    ring.layer.borderWidth = 2.0;
+    ring.layer.borderColor = ZLAccentColor().CGColor;
+    ring.backgroundColor = ZLHex(0x2ED47A, 0.12);
+    [container addSubview:ring];
+
+    UIView *dot = [[UIView alloc] init];
+    dot.translatesAutoresizingMaskIntoConstraints = NO;
+    dot.userInteractionEnabled = NO;
+    dot.layer.cornerRadius = 3.0;
+    dot.backgroundColor = ZLAccentColor();
+    [ring addSubview:dot];
+
+    // 底部信息与按钮
+    UIView *bottom = [[UIView alloc] init];
+    bottom.translatesAutoresizingMaskIntoConstraints = NO;
+    bottom.backgroundColor = ZLCard2Color();
+    [container addSubview:bottom];
+
+    UILabel *coordLabel = ZLMakeLabel(@"中心坐标  39.908722, 116.397499",
+                                       [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightMedium],
+                                       ZLTextColor());
+    coordLabel.adjustsFontSizeToFitWidth = YES;
+    coordLabel.minimumScaleFactor = 0.7;
+    [bottom addSubview:coordLabel];
+    self.mapCoordLabel = coordLabel;
+
+    UIButton *recenter = ZLMakeButton(@"回到当前", ZLHex(0x252B36, 1.0), ZLTextColor(), 9);
+    recenter.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    [recenter addTarget:self action:@selector(mapRecenterTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    UIButton *cancel = ZLMakeButton(@"取消", ZLHex(0x252B36, 1.0), ZLTextColor(), 9);
+    cancel.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    [cancel addTarget:self action:@selector(mapCancelTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    UIButton *confirm = ZLMakeButton(@"使用此位置", ZLAccentColor(), [UIColor blackColor], 9);
+    confirm.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    [confirm addTarget:self action:@selector(mapConfirmTapped) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *buttonRow = [[UIStackView alloc] initWithArrangedSubviews:@[recenter, cancel, confirm]];
+    buttonRow.axis = UILayoutConstraintAxisHorizontal;
+    buttonRow.spacing = 8;
+    buttonRow.distribution = UIStackViewDistributionFillEqually;
+    buttonRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [bottom addSubview:buttonRow];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [title.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:16],
+        [title.topAnchor constraintEqualToAnchor:container.topAnchor constant:13],
+        [sub.leadingAnchor constraintEqualToAnchor:title.trailingAnchor constant:8],
+        [sub.centerYAnchor constraintEqualToAnchor:title.centerYAnchor constant:1],
+        [closeButton.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-12],
+        [closeButton.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
+        [closeButton.widthAnchor constraintEqualToConstant:30],
+        [closeButton.heightAnchor constraintEqualToConstant:26],
+
+        [map.topAnchor constraintEqualToAnchor:container.topAnchor constant:46],
+        [map.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
+        [map.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
+        [map.bottomAnchor constraintEqualToAnchor:bottom.topAnchor],
+
+        [ring.centerXAnchor constraintEqualToAnchor:map.centerXAnchor],
+        [ring.centerYAnchor constraintEqualToAnchor:map.centerYAnchor],
+        [ring.widthAnchor constraintEqualToConstant:26],
+        [ring.heightAnchor constraintEqualToConstant:26],
+        [dot.centerXAnchor constraintEqualToAnchor:ring.centerXAnchor],
+        [dot.centerYAnchor constraintEqualToAnchor:ring.centerYAnchor],
+        [dot.widthAnchor constraintEqualToConstant:6],
+        [dot.heightAnchor constraintEqualToConstant:6],
+
+        [bottom.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
+        [bottom.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
+        [bottom.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
+        [bottom.heightAnchor constraintEqualToConstant:96],
+
+        [coordLabel.topAnchor constraintEqualToAnchor:bottom.topAnchor constant:12],
+        [coordLabel.leadingAnchor constraintEqualToAnchor:bottom.leadingAnchor constant:14],
+        [coordLabel.trailingAnchor constraintEqualToAnchor:bottom.trailingAnchor constant:-14],
+
+        [buttonRow.leadingAnchor constraintEqualToAnchor:bottom.leadingAnchor constant:12],
+        [buttonRow.trailingAnchor constraintEqualToAnchor:bottom.trailingAnchor constant:-12],
+        [buttonRow.bottomAnchor constraintEqualToAnchor:bottom.bottomAnchor constant:-12],
+        [buttonRow.heightAnchor constraintEqualToConstant:38],
+    ]];
+}
+
+- (void)mapButtonTapped {
+    [self endEditing:YES];
+    if (!self.mapContainer) {
+        @try {
+            [self buildMapPicker];
+        } @catch (__unused NSException *exception) {
+            self.mapContainer = nil;
+            self.mapView = nil;
+            self.mapCoordLabel = nil;
+        }
+    }
+    if (!self.mapContainer) {
+        [self showAlertWithTitle:@"地图不可用" message:@"地图组件初始化失败，可继续手动输入经纬度或使用常用地点。"];
+        return;
+    }
+    self.panel.hidden = YES;
+    self.mapContainer.hidden = NO;
+    ZLConfig *config = [ZLConfig shared];
+    [self centerMapOnCoordinate:CLLocationCoordinate2DMake(config.latitude, config.longitude) meters:800.0];
+    [self updateMapCoordLabel];
+    [self setNeedsLayout];
+    [self layoutIfNeeded];
+}
+
+- (void)centerMapOnCoordinate:(CLLocationCoordinate2D)coordinate meters:(double)meters {
+    if (!self.mapView) {
+        return;
+    }
+    MKCoordinateRegion region = MKCoordinateRegionMakeWithDistance(coordinate, meters, meters);
+    MKCoordinateRegion fitted = [self.mapView regionThatFits:region];
+    [self.mapView setRegion:fitted animated:NO];
+}
+
+- (void)updateMapCoordLabel {
+    if (!self.mapView || !self.mapCoordLabel) {
+        return;
+    }
+    CLLocationCoordinate2D center = self.mapView.centerCoordinate;
+    if (!CLLocationCoordinate2DIsValid(center)) {
+        return;
+    }
+    self.mapCoordLabel.text = [NSString stringWithFormat:@"中心坐标  %.6f, %.6f", center.latitude, center.longitude];
+}
+
+- (void)mapRecenterTapped {
+    ZLConfig *config = [ZLConfig shared];
+    [self centerMapOnCoordinate:CLLocationCoordinate2DMake(config.latitude, config.longitude) meters:800.0];
+    [self updateMapCoordLabel];
+}
+
+- (void)mapCancelTapped {
+    self.mapContainer.hidden = YES;
+    [self applyCollapsedState];
+}
+
+- (void)mapConfirmTapped {
+    if (!self.mapView) {
+        return;
+    }
+    CLLocationCoordinate2D center = self.mapView.centerCoordinate;
+    if (!CLLocationCoordinate2DIsValid(center)) {
+        [self showAlertWithTitle:@"位置无效" message:@"未能获取地图中心坐标，请拖动地图后重试。"];
+        return;
+    }
+    ZLConfig *config = [ZLConfig shared];
+    config.latitude = center.latitude;
+    config.longitude = center.longitude;
+    if (config.accuracy <= 0.0) {
+        config.accuracy = 10.0;
+    }
+    config.enabled = YES;
+    [config save];
+    ZLSpoofDidEnable();
+    self.mapContainer.hidden = YES;
+    [self applyCollapsedState];
+    [self reloadState];
+}
+
+#pragma mark MKMapViewDelegate
+
+- (void)mapViewDidChangeVisibleRegion:(MKMapView *)mapView {
+    [self updateMapCoordLabel];
+}
+
+- (void)mapView:(MKMapView *)mapView regionDidChangeAnimated:(BOOL)animated {
+    [self updateMapCoordLabel];
 }
 
 #pragma mark 展开 / 收起

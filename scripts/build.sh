@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 NAME="ZiyaoLocation"
-VERSION="1.1.2"
+VERSION="1.2.0"
 BUNDLE_ID="com.zhiyao.zllocation"
 MIN_IOS="14.0"
 
@@ -48,6 +48,7 @@ COMMON_FLAGS=(
   -framework CoreLocation
   -framework CoreGraphics
   -framework QuartzCore
+  -framework MapKit
 )
 
 SRC_FILES=("$ROOT/src"/*.m)

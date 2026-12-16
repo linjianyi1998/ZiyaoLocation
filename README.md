@@ -1,7 +1,7 @@
 # 知遥定位 · 钉钉 9.0.2 虚拟定位插件（iOS）
 
 - **作者**：知遥（GitHub：`linjianyi1998`）
-- **版本**：v1.1.2（build 20261216）
+- **版本**：v1.2.0（build 20261216）
 - **适配**：钉钉 9.0.2（Bundle ID：`com.laiwang.DingTalk`）
 - **目标环境**：iPhone 14 Pro · iOS 16.4.1 · Dopamine 无根越狱（`/var/jb`，arm64 / arm64e）
 - **产出**：`ZiyaoLocation.dylib` + `ZiyaoLocation.plist`（过滤注入钉钉）+ `.deb` 安装包
@@ -12,13 +12,14 @@
 
 1. **悬浮窗可视化操作**（不依赖「设置」App 的偏好面板）
    - 右侧悬浮球「遥」：可拖动，点按展开面板
-   - 面板顶部「知遥定位 v1.1.2」，可拖动标题栏移动
+   - 面板顶部「知遥定位 v1.2.0」，可拖动标题栏移动
    - 三个页签：**定位** / **更新日志** / **关于**
 2. **定位页**
    - 状态卡片：已开启/未开启、当前伪装坐标、精度
    - 纬度 / 经度 / 精度（米）输入框（数字键盘 + 顶部「完成」按钮）
    - 「应用并开启」/「更新坐标」与「停止还原」
    - 常用地点列表（内置 6 个）：**点按即应用并开启**，**长按删除**，支持「＋ 将当前坐标保存为预设」（最多 10 条）
+   - **地图选点**：点「地图选点 · 拖动地图选择位置」打开地图浮层 → 拖动地图让中心准星对准目标 → 底部实时显示中心坐标 → 「使用此位置」保存并开启（也有「回到当前」「取消」；首次点开才创建 `MKMapView`，不影响启动）
 3. **更新日志页**：按版本列出改动
 4. **关于页**：头像「遥」、作者「知遥」、版本 / 适配 / 注入方式 / GitHub
 5. 配置持久化：写入钉钉容器内 `NSUserDefaults`（suite：`com.zhiyao.zllocation`），重启钉钉后保持上次状态与预设
@@ -68,22 +69,22 @@ cd D:/代码工坊/ZiyaoLocation
 git init
 git branch -M main
 git add .
-git commit -m "feat: 知遥定位 v1.1.2（钉钉 9.0.2）"
+git commit -m "feat: 知遥定位 v1.2.0（钉钉 9.0.2）"
 git remote add origin https://github.com/linjianyi1998/ZiyaoLocation.git
 git push -u origin main
 ```
 
 3. push 后 Actions 自动运行 `Build ZiyaoLocation`（`macos-15-intel` + Xcode `xcrun iphoneos clang`，`codesign` ad-hoc 伪签，Python 直接生成 `.deb`，**不依赖 brew / Theos / dpkg**），约 1~2 分钟。
-4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.1.2-buildN`**，包含：
+4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.2.0-buildN`**，包含：
    - `ZiyaoLocation.dylib`（arm64 单架构，已伪签，TrollFools 注入用这个）
    - `ZiyaoLocation-hookonly.dylib`（排障版：只装 Hook、不建悬浮窗，用于判断闪退是否来自悬浮窗）
    - `ZiyaoLocation-diag1-config.dylib` / `ZiyaoLocation-diag2-emptyview.dylib` / `ZiyaoLocation-diag3-uiheld.dylib`（v1.1.2 分段排障版，见「八、排障」）
-   - `ZiyaoLocation_1.1.2_iphoneos-arm64.deb`
-   - `ZiyaoLocation_1.1.2.zip`（dylib + plist）
+   - `ZiyaoLocation_1.2.0_iphoneos-arm64.deb`
+   - `ZiyaoLocation_1.2.0.zip`（dylib + plist）
 5. 想要一键发布 Release：
 
 ```bash
-git tag v1.1.2 && git push origin v1.1.2
+git tag v1.2.0 && git push origin v1.2.0
 ```
 
 工作流检测到 `v*` tag 会用 `softprops/action-gh-release` 把 `.deb` / `.zip` 挂到 Release。
@@ -95,13 +96,13 @@ git tag v1.1.2 && git push origin v1.1.2
 先把 Artifact 解压，把 `.deb`（或 `.zip`）传到手机。三种方式任选：
 
 **方式 A：Filza 直接装 deb（推荐）**
-1. 用 Filza 打开 `ZiyaoLocation_1.1.2_iphoneos-arm64.deb` → 点右上角「安装」。
+1. 用 Filza 打开 `ZiyaoLocation_1.2.0_iphoneos-arm64.deb` → 点右上角「安装」。
 2. 回到桌面触发注销（Dopamine 里 Respring，或终端 `killall -9 SpringBoard`）。
 
 **方式 B：NewTerm / SSH 用 dpkg 装**
 
 ```bash
-dpkg -i /var/mobile/Documents/ZiyaoLocation_1.1.2_iphoneos-arm64.deb
+dpkg -i /var/mobile/Documents/ZiyaoLocation_1.2.0_iphoneos-arm64.deb
 killall -9 SpringBoard
 ```
 
@@ -141,7 +142,7 @@ killall -9 SpringBoard
 | 气泡出现但点开钉钉仍显示真实位置 | 先确认钉钉 Bundle ID 是 `com.laiwang.DingTalk`（Filza 进 `DingTalk.app/Info.plist` 看 `CFBundleIdentifier`）；再确认已点「应用并开启」且状态为绿色；打卡页面刷新一次（退出页面重进） |
 | 定位又跳回真实地点 | 钉钉走的高德网络定位（WiFi/基站）可能在两次推送间隙刷新，插件每秒覆盖一次；若仍抖动，可开启「深度伪装」（默认开），或在弱网/飞行模式下再试 |
 | 插件不加载 / 钉钉闪退 | 钉钉可能检测越狱，用 Dopamine 的隐藏越狱（Hide Jailbreak）或 Choicy 等工具屏蔽检测后重试；确认 dylib 已 `ldid -S` 伪签 |
-| 面板展开时钉钉点不动 | v1.1.2 起不会：浮层挂在钉钉同一窗口内，只有面板矩形区域接管触摸，其它区域照常操作钉钉 |
+| 面板展开时钉钉点不动 | v1.1.0 起不会（v1.1.2 修复递归后可正常使用）：浮层挂在钉钉同一窗口内，只有面板矩形区域接管触摸，其它区域照常操作钉钉 |
 | 点「应用并开启」弹「坐标无效」 | 纬度范围 -90~90，经度 -180~180，必须是纯数字（小数点用 `.`） |
 
 ## 八、排障记录：注入后钉钉启动闪退
