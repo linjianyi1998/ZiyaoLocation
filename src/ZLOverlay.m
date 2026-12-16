@@ -1020,7 +1020,9 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 @interface ZLOverlayController ()
 @property (nonatomic, strong) ZLPassView *hostView;
 @property (nonatomic, strong) NSTimer *attachTimer;
+@property (nonatomic, strong) id diagRetain;
 @property (nonatomic, assign) BOOL failed;
+- (void)runDiagnostic:(NSInteger)mode;
 @end
 
 @implementation ZLOverlayController
@@ -1155,4 +1157,46 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     }
 }
 
+#pragma mark - 排障模式（diag dylib 使用）
+
+- (void)runDiagnostic:(NSInteger)mode {
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ZLOverlayController *strongSelf = weakSelf;
+        if (!strongSelf) {
+            return;
+        }
+        if (mode == 1) {
+            // 只初始化配置（NSUserDefaults suite）
+            (void)[ZLConfig shared];
+            return;
+        }
+        UIWindow *window = [strongSelf targetWindow];
+        if (!window) {
+            return;
+        }
+        if (mode == 2) {
+            // 只往钉钉窗口加一个透明空视图（不读配置、不建界面）
+            UIView *view = [[UIView alloc] initWithFrame:window.bounds];
+            view.backgroundColor = [UIColor clearColor];
+            view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            [window addSubview:view];
+            strongSelf.diagRetain = view;
+            return;
+        }
+        if (mode == 3) {
+            // 只构建完整悬浮界面（读配置 + 建控件），不挂到任何窗口
+            ZLPassView *view = [[ZLPassView alloc] initWithFrame:window.bounds];
+            strongSelf.diagRetain = view;
+        }
+    });
+}
+
 @end
+
+void ZLRunDiagnostic(NSInteger mode) {
+    @try {
+        [[ZLOverlayController shared] runDiagnostic:mode];
+    } @catch (__unused NSException *exception) {
+    }
+}

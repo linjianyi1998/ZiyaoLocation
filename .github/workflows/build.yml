@@ -29,10 +29,13 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ZiyaoLocation-v1.1.0-build${{ github.run_number }}
+          name: ZiyaoLocation-v1.1.1-build${{ github.run_number }}
           path: |
             build/ZiyaoLocation.dylib
             build/ZiyaoLocation-hookonly.dylib
+            build/ZiyaoLocation-diag1-config.dylib
+            build/ZiyaoLocation-diag2-emptyview.dylib
+            build/ZiyaoLocation-diag3-uiheld.dylib
             build/*.deb
             build/*.zip
           if-no-files-found: error

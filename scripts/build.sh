@@ -4,8 +4,11 @@
 # 产出：
 #   build/ZiyaoLocation.dylib                       （arm64 单架构，codesign/ldid 伪签）
 #   build/ZiyaoLocation-hookonly.dylib              （排障版：仅 Hook，无悬浮窗）
-#   build/ZiyaoLocation_1.0.0_iphoneos-arm64.deb    （Dopamine / 无根越狱安装包）
-#   build/ZiyaoLocation_1.0.0.zip                   （dylib + 过滤 plist，手动安装用）
+#   build/ZiyaoLocation-diag1-config.dylib          （排障：只初始化配置 NSUserDefaults）
+#   build/ZiyaoLocation-diag2-emptyview.dylib       （排障：只给钉钉窗口加透明空视图）
+#   build/ZiyaoLocation-diag3-uiheld.dylib          （排障：只构建悬浮界面但不挂窗口）
+#   build/ZiyaoLocation_<ver>_iphoneos-arm64.deb    （Dopamine / 无根越狱安装包）
+#   build/ZiyaoLocation_<ver>.zip                   （dylib + 过滤 plist，手动安装用）
 #
 set -euo pipefail
 
@@ -13,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 NAME="ZiyaoLocation"
-VERSION="1.1.0"
+VERSION="1.1.1"
 BUNDLE_ID="com.zhiyao.zllocation"
 MIN_IOS="14.0"
 
@@ -49,34 +52,33 @@ COMMON_FLAGS=(
 
 SRC_FILES=("$ROOT/src"/*.m)
 
-build_arch() {
-  local arch="$1"
-  echo "==> 编译 $arch ..."
-  xcrun --sdk iphoneos clang -arch "$arch" "${COMMON_FLAGS[@]}" \
-    -dynamiclib -install_name "@executable_path/Frameworks/$NAME.dylib" \
-    -o "$OUT/$NAME-$arch.dylib" \
+build_variant() {
+  local outname="$1"
+  shift
+  echo "==> 编译 $outname ..."
+  xcrun --sdk iphoneos clang -arch arm64 "${COMMON_FLAGS[@]}" "$@" \
+    -dynamiclib -install_name "@executable_path/Frameworks/$outname" \
+    -o "$OUT/$outname" \
     "${SRC_FILES[@]}"
 }
 
 # 只产出 arm64 单架构（钉钉主程序为 arm64；单架构体积更小、避免胖二进制切片问题）
-build_arch arm64
-cp "$OUT/$NAME-arm64.dylib" "$OUT/$NAME.dylib"
-
-# 排障用无窗口版：只安装 Hook，不创建任何悬浮窗（ZL_DISABLE_OVERLAY）
-echo "==> 编译排障版 $NAME-hookonly.dylib（无悬浮窗）..."
-xcrun --sdk iphoneos clang -arch arm64 "${COMMON_FLAGS[@]}" -DZL_DISABLE_OVERLAY \
-  -dynamiclib -install_name "@executable_path/Frameworks/$NAME-hookonly.dylib" \
-  -o "$OUT/$NAME-hookonly.dylib" \
-  "${SRC_FILES[@]}"
+build_variant "$NAME.dylib"
+# 排障版：只安装 Hook，不创建任何界面（ZL_DISABLE_OVERLAY）
+build_variant "$NAME-hookonly.dylib" -DZL_DISABLE_OVERLAY
+# 分段排障（ZL_DIAG_MODE=1/2/3）
+build_variant "$NAME-diag1-config.dylib" -DZL_DIAG_MODE=1
+build_variant "$NAME-diag2-emptyview.dylib" -DZL_DIAG_MODE=2
+build_variant "$NAME-diag3-uiheld.dylib" -DZL_DIAG_MODE=3
 
 if command -v ldid >/dev/null 2>&1; then
   echo "==> 伪签名 (ldid -S) ..."
-  for sign_target in "$OUT/$NAME.dylib" "$OUT/$NAME-hookonly.dylib"; do
+  for sign_target in "$OUT"/*.dylib; do
     ldid -S "$sign_target"
   done
 elif command -v codesign >/dev/null 2>&1; then
   echo "==> 伪签名 (codesign ad-hoc) ..."
-  for sign_target in "$OUT/$NAME.dylib" "$OUT/$NAME-hookonly.dylib"; do
+  for sign_target in "$OUT"/*.dylib; do
     codesign --force --sign - "$sign_target"
   done
 else
@@ -121,6 +123,9 @@ echo ""
 echo "==> 构建完成："
 echo "    $OUT/$NAME.dylib"
 echo "    $OUT/$NAME-hookonly.dylib"
+echo "    $OUT/$NAME-diag1-config.dylib"
+echo "    $OUT/$NAME-diag2-emptyview.dylib"
+echo "    $OUT/$NAME-diag3-uiheld.dylib"
 echo "    $DEB_PATH"
 echo "    $OUT/${NAME}_${VERSION}.zip"
-ls -lh "$OUT/$NAME.dylib" "$OUT/$NAME-hookonly.dylib" "$DEB_PATH" "$OUT/${NAME}_${VERSION}.zip"
+ls -lh "$OUT"/*.dylib "$DEB_PATH" "$OUT/${NAME}_${VERSION}.zip"
