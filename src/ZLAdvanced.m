@@ -10,7 +10,6 @@
 //        发送接口运行时探测 DTMessageService / DTMessageServiceV2 / WKMessageService 的
 //        sendMessage:toConversation:successBlock:failureBlock:）
 //    - 自动收款（在钉钉窗口里扫描「确认收款/立即收款…」按钮并自动点击，实验性）
-//    - 自动发消息（钉钉群机器人 Webhook）
 //    - 运行诊断导出
 //
 
@@ -687,112 +686,6 @@ NSString *ZLAutoCollectStatusText(void) {
     return text;
 }
 
-#pragma mark - 自动发消息（钉钉群机器人 Webhook，v1.3.0）
-
-static NSTimer *gAutoSendTimer = nil;
-static NSTimeInterval gNextAutoSendAt = 0;
-static NSString *gLastAutoStatus = nil;
-
-NSString *ZLAutoSendLastStatus(void) {
-    return gLastAutoStatus ?: @"";
-}
-
-void ZLAutoSendResetSchedule(void) {
-    gNextAutoSendAt = 0;
-}
-
-static void ZLDoSendWebhook(NSString *urlString, NSString *content) {
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url || url.scheme.length == 0 || url.host.length == 0) {
-        gLastAutoStatus = @"上次失败：Webhook 地址无效";
-        return;
-    }
-    NSDictionary *payload = @{
-        @"msgtype" : @"text",
-        @"text" : @{ @"content" : content ?: @"" },
-    };
-    NSError *jsonError = nil;
-    NSData *body = [NSJSONSerialization dataWithJSONObject:payload options:0 error:&jsonError];
-    if (!body) {
-        gLastAutoStatus = @"上次失败：内容序列化失败";
-        return;
-    }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-    request.HTTPMethod = @"POST";
-    request.timeoutInterval = 10.0;
-    [request setValue:@"application/json; charset=utf-8" forHTTPHeaderField:@"Content-Type"];
-    request.HTTPBody = body;
-
-    [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        NSString *status = nil;
-        if (error) {
-            status = [NSString stringWithFormat:@"失败：%@", error.localizedDescription ?: @"网络错误"];
-        } else {
-            NSInteger code = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
-            if (data.length > 0) {
-                id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-                if ([json isKindOfClass:[NSDictionary class]] && json[@"errcode"] != nil) {
-                    NSInteger errcode = [json[@"errcode"] integerValue];
-                    if (errcode != 0) {
-                        NSString *errmsg = [json[@"errmsg"] isKindOfClass:[NSString class]] ? json[@"errmsg"] : @"";
-                        status = [NSString stringWithFormat:@"失败：errcode %ld %@", (long)errcode, errmsg];
-                    }
-                }
-            }
-            if (!status) {
-                status = [NSString stringWithFormat:@"成功（HTTP %ld）", (long)code];
-            }
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            gLastAutoStatus = [NSString stringWithFormat:@"%@ %@", ZLAdvTimeString(), status];
-        });
-    }] resume];
-}
-
-static void ZLAutoSendTick(void) {
-    if (![NSThread isMainThread]) {
-        return;
-    }
-    ZLConfig *config = [ZLConfig shared];
-    if (!config.autoSendEnabled) {
-        return;
-    }
-    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
-        return;
-    }
-    NSString *webhook = config.autoSendWebhook;
-    NSString *content = config.autoSendContent;
-    if (webhook.length == 0 || content.length == 0) {
-        return;
-    }
-    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-    if (now < gNextAutoSendAt) {
-        return;
-    }
-    double interval = config.autoSendInterval;
-    if (interval < 10.0) {
-        interval = 10.0;
-    }
-    gNextAutoSendAt = now + interval;
-    ZLDoSendWebhook(webhook, content);
-}
-
-void ZLSyncAutoSendTimer(void) {
-    if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            ZLSyncAutoSendTimer();
-        });
-        return;
-    }
-    if (gAutoSendTimer) {
-        return;
-    }
-    gAutoSendTimer = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
-        ZLAutoSendTick();
-    }];
-    [[NSRunLoop mainRunLoop] addTimer:gAutoSendTimer forMode:NSRunLoopCommonModes];
-}
-
 #pragma mark - 运行诊断导出
 
 NSString *ZLExportRuntimeDiagnostics(void) {
@@ -803,8 +696,8 @@ NSString *ZLExportRuntimeDiagnostics(void) {
     [out appendFormat:@"%@\n", ZLAutoReplyStatusText()];
     [out appendFormat:@"%@\n", ZLAutoCollectStatusText()];
     ZLConfig *config = [ZLConfig shared];
-    [out appendFormat:@"antiRecall=%d autoRedPacket=%d autoReply=%d autoCollect=%d autoSend=%d\n\n",
-     config.antiRecall, config.autoRedPacket, config.autoReplyEnabled, config.autoCollect, config.autoSendEnabled];
+    [out appendFormat:@"antiRecall=%d autoRedPacket=%d autoReply=%d autoCollect=%d\n\n",
+     config.antiRecall, config.autoRedPacket, config.autoReplyEnabled, config.autoCollect];
     [out appendString:@"=== 相关类/方法（供适配） ===\n"];
 
     int classCount = objc_getClassList(NULL, 0);

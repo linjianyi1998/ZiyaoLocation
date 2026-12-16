@@ -113,10 +113,6 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 @property (nonatomic, strong) UITextField *autoReplyContentField;
 @property (nonatomic, strong) UITextField *autoReplyCooldownField;
 @property (nonatomic, strong) UILabel *autoReplyStatusLabel;
-@property (nonatomic, strong) UITextField *autoWebhookField;
-@property (nonatomic, strong) UITextField *autoContentField;
-@property (nonatomic, strong) UITextField *autoIntervalField;
-@property (nonatomic, strong) UILabel *autoSendStatusLabel;
 
 @property (nonatomic, assign) BOOL collapsed;
 @property (nonatomic, assign) BOOL failed;
@@ -145,7 +141,6 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
             [self applyTabIndex:0];
             [self reloadState];
             [self applyCollapsedState];
-            ZLSyncAutoSendTimer();
         } @catch (__unused NSException *exception) {
             for (UIView *view in [self.subviews copy]) {
                 [view removeFromSuperview];
@@ -551,7 +546,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     return [self wrapScrollPageWithStack:stack];
 }
 
-#pragma mark 构建：增强页（防撤回 / 自动发消息 / 诊断）
+#pragma mark 构建：增强页（防撤回 / 抢红包 / 自动收款 / 自动回复 / 诊断）
 
 - (UIScrollView *)buildEnhancePage {
     UIStackView *stack = [[UIStackView alloc] init];
@@ -792,57 +787,6 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
                                      ZLHex(0x5F6B7A, 1.0));
     replyHint.numberOfLines = 0;
     [stack addArrangedSubview:replyHint];
-
-    // ---- 自动发消息 ----
-    UILabel *autoTitle = ZLMakeLabel(@"自动发消息（钉钉群机器人 Webhook）",
-                                     [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
-                                     ZLTextColor());
-    [stack addArrangedSubview:autoTitle];
-
-    UITextField *webhookField = [self makeField:@"Webhook 地址 https://oapi.dingtalk.com/robot/send?access_token=…"
-                                       keyboard:UIKeyboardTypeURL];
-    webhookField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-    webhookField.autocorrectionType = UITextAutocorrectionTypeNo;
-    webhookField.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
-    [webhookField.heightAnchor constraintEqualToConstant:40].active = YES;
-    self.autoWebhookField = webhookField;
-    [stack addArrangedSubview:webhookField];
-
-    UITextField *contentField = [self makeField:@"发送内容（机器人安全设置含关键词时需带上关键词）"
-                                       keyboard:UIKeyboardTypeDefault];
-    contentField.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
-    [contentField.heightAnchor constraintEqualToConstant:40].active = YES;
-    self.autoContentField = contentField;
-    [stack addArrangedSubview:contentField];
-
-    UITextField *intervalField = [self makeField:@"发送间隔（秒，≥10，默认 60）"
-                                        keyboard:UIKeyboardTypeDecimalPad];
-    [intervalField.heightAnchor constraintEqualToConstant:40].active = YES;
-    self.autoIntervalField = intervalField;
-    [stack addArrangedSubview:intervalField];
-
-    UIButton *saveAuto = ZLMakeButton(@"保存并开启", ZLAccentColor(), [UIColor blackColor], 11);
-    [saveAuto addTarget:self action:@selector(autoSendSaveTapped) forControlEvents:UIControlEventTouchUpInside];
-    UIButton *stopAuto = ZLMakeButton(@"停止发送", ZLHex(0x252B36, 1.0), ZLTextColor(), 11);
-    [stopAuto addTarget:self action:@selector(autoSendStopTapped) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *autoButtons = [[UIStackView alloc] initWithArrangedSubviews:@[saveAuto, stopAuto]];
-    autoButtons.axis = UILayoutConstraintAxisHorizontal;
-    autoButtons.spacing = 10;
-    autoButtons.distribution = UIStackViewDistributionFillEqually;
-    autoButtons.translatesAutoresizingMaskIntoConstraints = NO;
-    [autoButtons.heightAnchor constraintEqualToConstant:40].active = YES;
-    [stack addArrangedSubview:autoButtons];
-
-    UILabel *autoStatus = ZLMakeLabel(@"", [UIFont systemFontOfSize:11 weight:UIFontWeightRegular], ZLSubColor());
-    autoStatus.numberOfLines = 0;
-    [stack addArrangedSubview:autoStatus];
-    self.autoSendStatusLabel = autoStatus;
-
-    UILabel *autoHint = ZLMakeLabel(@"通过钉钉群「自定义机器人」往指定群发消息；仅钉钉在前台运行时触发（间隔最小 10 秒）。Webhook 需含 access_token。",
-                                    [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
-                                    ZLHex(0x5F6B7A, 1.0));
-    autoHint.numberOfLines = 0;
-    [stack addArrangedSubview:autoHint];
 
     // ---- 运行诊断 ----
     UILabel *diagTitle = ZLMakeLabel(@"运行诊断",
@@ -1121,15 +1065,6 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     if (self.antiRecallStatusLabel) {
         self.antiRecallStatusLabel.text = ZLAdvancedStatusText();
     }
-    if (self.autoWebhookField && !self.autoWebhookField.isFirstResponder) {
-        self.autoWebhookField.text = config.autoSendWebhook;
-    }
-    if (self.autoContentField && !self.autoContentField.isFirstResponder) {
-        self.autoContentField.text = config.autoSendContent;
-    }
-    if (self.autoIntervalField && !self.autoIntervalField.isFirstResponder) {
-        self.autoIntervalField.text = [NSString stringWithFormat:@"%.0f", config.autoSendInterval];
-    }
     if (self.redPacketSwitch) {
         self.redPacketSwitch.on = config.autoRedPacket;
     }
@@ -1159,15 +1094,6 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     }
     if (self.autoReplyStatusLabel) {
         self.autoReplyStatusLabel.text = ZLAutoReplyStatusText();
-    }
-    if (self.autoSendStatusLabel) {
-        NSString *runText = config.autoSendEnabled
-            ? [NSString stringWithFormat:@"运行中 · 每 %.0f 秒发送一次", config.autoSendInterval]
-            : @"已停止";
-        NSString *last = ZLAutoSendLastStatus();
-        self.autoSendStatusLabel.text = last.length > 0
-            ? [NSString stringWithFormat:@"%@  ·  %@", runText, last]
-            : runText;
     }
 
     [self rebuildPresets];
@@ -1487,7 +1413,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     [self endEditing:YES];
 }
 
-#pragma mark 增强页操作（防撤回 / 自动发消息 / 诊断）
+#pragma mark 增强页操作（防撤回 / 自动抢红包 / 自动收款 / 自动回复 / 诊断）
 
 - (void)antiRecallChanged:(UISwitch *)sender {
     ZLConfig *config = [ZLConfig shared];
@@ -1499,44 +1425,6 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     if (self.antiRecallStatusLabel) {
         self.antiRecallStatusLabel.text = ZLAdvancedStatusText();
     }
-}
-
-- (void)autoSendSaveTapped {
-    [self endEditing:YES];
-    NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];
-    NSString *webhook = [self.autoWebhookField.text stringByTrimmingCharactersInSet:whitespace];
-    NSString *content = [self.autoContentField.text stringByTrimmingCharactersInSet:whitespace];
-    if (webhook.length == 0 || content.length == 0) {
-        [self showAlertWithTitle:@"请填写完整" message:@"需要填写群机器人 Webhook 地址和发送内容。"];
-        return;
-    }
-    NSURL *url = [NSURL URLWithString:webhook];
-    if (!url || url.scheme.length == 0 || url.host.length == 0) {
-        [self showAlertWithTitle:@"Webhook 无效"
-                         message:@"地址应类似 https://oapi.dingtalk.com/robot/send?access_token=xxxx"];
-        return;
-    }
-    double interval = [self.autoIntervalField.text doubleValue];
-    if (interval < 10.0) {
-        interval = 60.0;
-    }
-    ZLConfig *config = [ZLConfig shared];
-    config.autoSendWebhook = webhook;
-    config.autoSendContent = content;
-    config.autoSendInterval = interval;
-    config.autoSendEnabled = YES;
-    [config save];
-    ZLAutoSendResetSchedule();
-    ZLSyncAutoSendTimer();
-    [self reloadState];
-}
-
-- (void)autoSendStopTapped {
-    [self endEditing:YES];
-    ZLConfig *config = [ZLConfig shared];
-    config.autoSendEnabled = NO;
-    [config save];
-    [self reloadState];
 }
 
 - (void)exportDiagTapped {

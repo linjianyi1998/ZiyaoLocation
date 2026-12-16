@@ -1,7 +1,7 @@
 # 知遥定位 · 钉钉 9.0.2 虚拟定位插件（iOS）
 
 - **作者**：知遥（GitHub：`linjianyi1998`）
-- **版本**：v1.4.0（build 20261216）
+- **版本**：v1.5.0（build 20261216）
 - **适配**：钉钉 9.0.2（Bundle ID：`com.laiwang.DingTalk`）
 - **目标环境**：iPhone 14 Pro · iOS 16.4.1 · Dopamine 无根越狱（`/var/jb`，arm64 / arm64e）
 - **产出**：`ZiyaoLocation.dylib` + `ZiyaoLocation.plist`（过滤注入钉钉）+ `.deb` 安装包
@@ -12,7 +12,7 @@
 
 1. **悬浮窗可视化操作**（不依赖「设置」App 的偏好面板）
    - 右侧悬浮球「遥」：可拖动，点按展开面板
-   - 面板顶部「知遥定位 v1.4.0」，可拖动标题栏移动
+   - 面板顶部「知遥定位 v1.5.0」，可拖动标题栏移动
    - 四个页签：**定位** / **增强** / **更新日志** / **关于**
 2. **定位页**
    - 状态卡片：已开启/未开启、当前伪装坐标、精度
@@ -25,8 +25,8 @@
    - **自动抢红包（v1.4.0）**：开启后 Hook 会话列表更新，识别 `attachmentsJson` 中 contentType 901/902/905 的红包并调 `DTRedEnvelopServiceFactory defaultServiceIMP pickRedEnvelopCluster:clusterId:successBlock:failureBlock:` 自动领取；可选「包含自己发出的红包」；状态行显示会话监听/红包服务是否找到与触发次数
    - **自动收款（v1.4.0，实验性）**：开启后每约 1.5s 扫描钉钉窗口，出现标题为「确认收款 / 立即收款 / 确认收钱 / 接收转账 / 确认接收」的按钮时延迟 0.45s 自动点击；状态行显示触发次数
    - **收到消息自动回复（v1.4.0，实验性）**：监听会话更新里的新文本消息（非自己、非红包/撤回提示、2 分钟内），按「触发关键词（逗号分隔，留空=全部）」匹配、同会话冷却（默认 10s）、消息去重后，自动构造回复消息调用 `sendMessage:toConversation:successBlock:failureBlock:`（探测 `DTMessageService` / `DTMessageServiceV2` / `WKMessageService`）；状态行显示「消息监听 / 发送接口」是否找到与最近一次回复结果
-   - **自动发消息（钉钉群机器人 Webhook）**：填 Webhook 地址、发送内容、间隔（≥10 秒，默认 60）→「保存并开启」；钉钉前台运行时定时 POST 文本消息到指定群；「停止发送」立即停；显示运行状态与上次结果
-   - **运行诊断**：「导出诊断到 Documents/zll_diag.txt」，列出钉钉消息相关类名/方法，防撤回未命中时发给作者做版本适配
+   - **运行诊断**：「导出诊断到 Documents/zll_diag.txt」，列出钉钉消息相关类名/方法，功能未命中时发给作者做版本适配
+   - v1.5.0 已移除原「自动发消息（钉钉群机器人 Webhook）」入口，增强页只保留以上功能
 4. **更新日志页**：按版本列出改动
 5. **关于页**：头像「遥」、作者「知遥」、版本 / 适配 / 注入方式 / GitHub
 6. 配置持久化：写入钉钉容器内 `NSUserDefaults`（suite：`com.zhiyao.zllocation`），重启钉钉后保持上次状态与预设
@@ -46,7 +46,8 @@
 | 9 | `DTBizMessage -setRecallStatus:` / `DTMessageControllerDataSource -setMessages:` / `YYLabel -setAttributedText:` | **消息防撤回**（v1.3.0，参考 `WJustin/DingDingPod`）：`antiRecall` 开启时，非自己发送的消息 `recallStatus` 强制 0；数据源加载时把已撤回历史消息 `recallStatus` 清 0 保留原气泡；撤回提示文案改写为「试图撤回一条消息（已拦截）」。类不存在时静默跳过，增强页显示「未找到」 |
 | 11 | `DTConversationListDataSource -controller:didChangeObject:atIndex:forChangeType:newIndex:` | **自动抢红包 / 自动回复监听**（v1.4.0，参考 `yohunl/DingTalkNoJailTweak`）：会话对象 `latestMessage` → 红包解析 `attachmentsJson`（901/902/905）调红包服务；文本消息进入自动回复判断 |
 | 12 | `DTRedEnvelopServiceFactory defaultServiceIMP` → `pickRedEnvelopCluster:clusterId:successBlock:failureBlock:` / `DTMessageService sendMessage:toConversation:successBlock:failureBlock:` | **钉钉内部服务动态调用**（v1.4.0）：红包领取；自动回复发送（类不存在时状态显示「未找到」，不崩溃） |
-| 10 | 钉钉群机器人 Webhook（`https://oapi.dingtalk.com/robot/send?access_token=…`） | **自动发消息**（v1.3.0）：1s 定时器，`autoSendEnabled` 且钉钉前台活跃时按 `autoSendInterval`（≥10s）POST `{"msgtype":"text","text":{"content":…}}`；状态栏显示上次成功/失败 |
+
+> v1.5.0 已删除原「钉钉群机器人 Webhook 自动发消息」（含定时器、配置项与界面），不再有任何定时 HTTP 外发。
 
 全部用 `objc/runtime.h` 的 `class_getInstanceMethod` + `method_setImplementation` 实现，**不需要 Substrate / Logos**，也无需链接任何私有框架。
 
@@ -63,7 +64,7 @@ ZiyaoLocation/
 │   ├── ZLCommon.h                # 版本/作者/宏
 │   ├── ZLConfig.h / ZLConfig.m   # 配置、预设地点、更新日志数据
 │   ├── ZLLocation.h / ZLLocation.m # 定位 Hook 核心
-│   ├── ZLAdvanced.h / ZLAdvanced.m # 防撤回 / 自动发消息 / 运行诊断（v1.3.0）
+│   ├── ZLAdvanced.h / ZLAdvanced.m # 防撤回 / 自动抢红包 / 自动收款 / 自动回复 / 运行诊断
 │   ├── ZLOverlay.h / ZLOverlay.m # 悬浮球 + 面板 UI
 │   └── ZiyaoLocation.m           # 入口（constructor）
 ├── ZiyaoLocation.plist           # 注入过滤器（只注入钉钉）
@@ -81,22 +82,22 @@ cd D:/代码工坊/ZiyaoLocation
 git init
 git branch -M main
 git add .
-git commit -m "feat: 知遥定位 v1.4.0（钉钉 9.0.2）"
+git commit -m "feat: 知遥定位 v1.5.0（钉钉 9.0.2）"
 git remote add origin https://github.com/linjianyi1998/ZiyaoLocation.git
 git push -u origin main
 ```
 
 3. push 后 Actions 自动运行 `Build ZiyaoLocation`（`macos-15-intel` + Xcode `xcrun iphoneos clang`，`codesign` ad-hoc 伪签，Python 直接生成 `.deb`，**不依赖 brew / Theos / dpkg**），约 1~2 分钟。
-4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.4.0-buildN`**，包含：
+4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.5.0-buildN`**，包含：
    - `ZiyaoLocation.dylib`（arm64 单架构，已伪签，TrollFools 注入用这个）
    - `ZiyaoLocation-hookonly.dylib`（排障版：只装 Hook、不建悬浮窗，用于判断闪退是否来自悬浮窗）
    - `ZiyaoLocation-diag1-config.dylib` / `ZiyaoLocation-diag2-emptyview.dylib` / `ZiyaoLocation-diag3-uiheld.dylib`（v1.1.2 分段排障版，见「八、排障」）
-   - `ZiyaoLocation_1.4.0_iphoneos-arm64.deb`
-   - `ZiyaoLocation_1.4.0.zip`（dylib + plist）
+   - `ZiyaoLocation_1.5.0_iphoneos-arm64.deb`
+   - `ZiyaoLocation_1.5.0.zip`（dylib + plist）
 5. 想要一键发布 Release：
 
 ```bash
-git tag v1.4.0 && git push origin v1.4.0
+git tag v1.5.0 && git push origin v1.5.0
 ```
 
 工作流检测到 `v*` tag 会用 `softprops/action-gh-release` 把 `.deb` / `.zip` 挂到 Release。
@@ -108,13 +109,13 @@ git tag v1.4.0 && git push origin v1.4.0
 先把 Artifact 解压，把 `.deb`（或 `.zip`）传到手机。三种方式任选：
 
 **方式 A：Filza 直接装 deb（推荐）**
-1. 用 Filza 打开 `ZiyaoLocation_1.4.0_iphoneos-arm64.deb` → 点右上角「安装」。
+1. 用 Filza 打开 `ZiyaoLocation_1.5.0_iphoneos-arm64.deb` → 点右上角「安装」。
 2. 回到桌面触发注销（Dopamine 里 Respring，或终端 `killall -9 SpringBoard`）。
 
 **方式 B：NewTerm / SSH 用 dpkg 装**
 
 ```bash
-dpkg -i /var/mobile/Documents/ZiyaoLocation_1.4.0_iphoneos-arm64.deb
+dpkg -i /var/mobile/Documents/ZiyaoLocation_1.5.0_iphoneos-arm64.deb
 killall -9 SpringBoard
 ```
 

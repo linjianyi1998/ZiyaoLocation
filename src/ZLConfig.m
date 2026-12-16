@@ -106,16 +106,6 @@
     NSNumber *antiRecall = [defaults objectForKey:@"antiRecall"];
     self.antiRecall = antiRecall ? antiRecall.boolValue : YES;
 
-    NSNumber *autoEnabled = [defaults objectForKey:@"autoSendEnabled"];
-    self.autoSendEnabled = autoEnabled ? autoEnabled.boolValue : NO;
-    id webhook = [defaults objectForKey:@"autoSendWebhook"];
-    self.autoSendWebhook = [webhook isKindOfClass:[NSString class]] ? webhook : @"";
-    id content = [defaults objectForKey:@"autoSendContent"];
-    self.autoSendContent = [content isKindOfClass:[NSString class]] ? content : @"";
-    NSNumber *interval = [defaults objectForKey:@"autoSendInterval"];
-    double intervalValue = interval ? interval.doubleValue : 60.0;
-    self.autoSendInterval = intervalValue >= 10.0 ? intervalValue : 60.0;
-
     NSNumber *autoRedPacket = [defaults objectForKey:@"autoRedPacket"];
     self.autoRedPacket = autoRedPacket ? autoRedPacket.boolValue : NO;
     NSNumber *autoRedPacketOwner = [defaults objectForKey:@"autoRedPacketOwner"];
@@ -159,10 +149,11 @@
     [defaults setObject:@(self.accuracy) forKey:@"accuracy"];
 
     [defaults setObject:@(self.antiRecall) forKey:@"antiRecall"];
-    [defaults setObject:@(self.autoSendEnabled) forKey:@"autoSendEnabled"];
-    [defaults setObject:(self.autoSendWebhook ?: @"") forKey:@"autoSendWebhook"];
-    [defaults setObject:(self.autoSendContent ?: @"") forKey:@"autoSendContent"];
-    [defaults setObject:@(self.autoSendInterval) forKey:@"autoSendInterval"];
+    // v1.5.0 起移除群机器人 Webhook 自动发消息，清理遗留配置键
+    [defaults removeObjectForKey:@"autoSendEnabled"];
+    [defaults removeObjectForKey:@"autoSendWebhook"];
+    [defaults removeObjectForKey:@"autoSendContent"];
+    [defaults removeObjectForKey:@"autoSendInterval"];
 
     [defaults setObject:@(self.autoRedPacket) forKey:@"autoRedPacket"];
     [defaults setObject:@(self.autoRedPacketOwner) forKey:@"autoRedPacketOwner"];
@@ -204,6 +195,15 @@
     return @[
         @{
             @"ver"   : ZL_VERSION,
+            @"date"  : @"2026-12-16",
+            @"items" : @[
+                @"移除「自动发消息（钉钉群机器人 Webhook）」功能：删除增强页对应输入框/按钮/状态行、定时发送器与配置项",
+                @"清理偏好设置里的 Webhook 遗留键（autoSendEnabled / autoSendWebhook / autoSendContent / autoSendInterval）",
+                @"保留消息防撤回、自动抢红包、自动收款、收到消息自动回复与运行诊断导出",
+            ],
+        },
+        @{
+            @"ver"   : @"1.4.0",
             @"date"  : @"2026-12-16",
             @"items" : @[
                 @"自动回复（钉钉内消息触发，非群机器人）：Hook 会话列表更新监听新文本消息，按关键词过滤 + 同会话冷却 + 消息去重，自动调用发送接口回复（探测 DTMessageService / DTMessageServiceV2 / WKMessageService）",
