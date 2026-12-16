@@ -163,6 +163,16 @@
             @"ver"   : ZL_VERSION,
             @"date"  : @"2026-12-16",
             @"items" : @[
+                @"修复完整版打开钉钉闪退：去掉独立 UIWindow，悬浮球与面板改为直接挂到钉钉 keyWindow 的穿透子视图",
+                @"不再创建窗口 / 不抢 keyWindow / 不改状态栏，输入框直接使用钉钉窗口键盘",
+                @"由 1s 定时器维持浮层位于钉钉窗口最上层（弹窗展示期间不抢层级）",
+                @"保留 hookonly 无界面排障版用于对比验证",
+            ],
+        },
+        @{
+            @"ver"   : @"1.0.2",
+            @"date"  : @"2026-12-16",
+            @"items" : @[
                 @"对照开源钉钉打卡插件，新增 JSAPI 定位回调 Hook：LAActionResponse -_callbackWithResult:keep:errorCode:errorMessage: 改写 device.geolocation 的 latitude / longitude / accuracy",
                 @"悬浮窗改为应用激活后延迟 1.2 秒再创建，进一步降低启动期干扰",
                 @"新增排障用无窗口版 ZiyaoLocation-hookonly.dylib（只装 Hook 不建悬浮窗，用于定位闪退来源）",

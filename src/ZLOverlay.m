@@ -1,12 +1,21 @@
 //
 //  ZLOverlay.m
-//  知遥定位 · 悬浮窗可视化界面
+//  知遥定位 · 可视界面（v1.1.0：无独立 UIWindow，直接挂载到钉钉窗口的穿透浮层）
 //
-//  - 悬浮球：「遥」，可拖动，点按展开面板
-//  - 面板：顶部标题栏（可拖动）+ 分段页签「定位 / 更新日志 / 关于」
-//  - 定位页：状态卡片、纬度/经度/精度输入、应用并开启 / 停止还原、常用地点（点按应用、长按删除）
-//  - 更新日志页：版本记录
-//  - 关于页：作者「知遥」与插件信息
+//  为什么不再新建 UIWindow：
+//    v1.0.2 实测「完整版（建 UIWindow）钉钉启动闪退；hookonly（不建窗口）正常」，
+//    说明钉钉对进程内多出来的 UIWindow / 高 windowLevel 非常敏感。
+//    v1.1.0 起把悬浮球和面板作为子视图加进钉钉自己的 keyWindow：
+//      - 不创建任何新窗口，不抢 keyWindow，不改状态栏
+//      - ZLPassView hitTest 对空白处返回 nil 穿透给钉钉
+//      - 文本输入直接使用钉钉窗口的键盘
+//      - ZLOverlayController 定时确认宿主仍在自己窗口最上层（不抢弹窗/模态）
+//
+//  界面：
+//    - 悬浮球「遥」：可拖动，点按展开面板
+//    - 面板：标题栏（可拖动）+ 分段页签「定位 / 更新日志 / 关于」
+//    - 定位页：状态卡片、纬度/经度/精度输入、应用并开启 / 停止还原、常用地点（点按应用、长按删除）
+//    - 更新日志页 / 关于页（作者：知遥）
 //
 
 #import "ZLOverlay.h"
@@ -55,28 +64,14 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     return button;
 }
 
-#pragma mark - 穿透触摸的根视图
+#pragma mark - 浮层宿主视图
 
-/// 面板/悬浮球以外的空白区域返回 nil，让触摸穿透到下方钉钉窗口
-@interface ZLPassView : UIView
+/// 宿主在钉钉窗口内，全屏透明；面板/悬浮球以外的空白区域返回 nil 让触摸穿透给钉钉
+@interface ZLPassView : UIView <UITextFieldDelegate>
+- (void)reloadState;
 @end
 
-@implementation ZLPassView
-
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    UIView *view = [super hitTest:point withEvent:event];
-    return view == self ? nil : view;
-}
-
-@end
-
-#pragma mark - 悬浮窗控制器
-
-@interface ZLOverlayViewController : UIViewController <UITextFieldDelegate>
-- (void)collapseImmediately;
-@end
-
-@interface ZLOverlayViewController ()
+@interface ZLPassView ()
 
 @property (nonatomic, strong) UIView *panel;
 @property (nonatomic, strong) UIView *bubble;
@@ -95,7 +90,6 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 @property (nonatomic, strong) UIButton *stopButton;
 @property (nonatomic, strong) UIStackView *presetStack;
 
-@property (nonatomic, weak) UIWindow *previousKeyWindow;
 @property (nonatomic, assign) BOOL collapsed;
 @property (nonatomic, assign) BOOL failed;
 @property (nonatomic, assign) CGPoint panelCenter;
@@ -103,39 +97,46 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
 @end
 
-@implementation ZLOverlayViewController
+@implementation ZLPassView
 
 #pragma mark 生命周期
 
-- (void)loadView {
-    ZLPassView *view = [[ZLPassView alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    view.backgroundColor = [UIColor clearColor];
-    view.opaque = NO;
-    self.view = view;
-}
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    @try {
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         self.collapsed = YES;
-        [self buildPanel];
-        [self buildBubble];
-        [self applyTabIndex:0];
-        [self reloadState];
-        [self applyCollapsedState];
-    } @catch (__unused NSException *exception) {
-        for (UIView *view in [self.view.subviews copy]) {
-            [view removeFromSuperview];
+        @try {
+            [self buildPanel];
+            [self buildBubble];
+            [self applyTabIndex:0];
+            [self reloadState];
+            [self applyCollapsedState];
+        } @catch (__unused NSException *exception) {
+            for (UIView *view in [self.subviews copy]) {
+                [view removeFromSuperview];
+            }
+            self.panel = nil;
+            self.bubble = nil;
+            self.failed = YES;
         }
-        self.panel = nil;
-        self.bubble = nil;
-        self.failed = YES;
     }
+    return self;
 }
 
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    CGSize size = self.view.bounds.size;
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *view = [super hitTest:point withEvent:event];
+    return view == self ? nil : view;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.bounds.size;
+    if (size.width <= 0.0 || size.height <= 0.0) {
+        return;
+    }
     if (self.panelCenter.x == 0.0 && self.panelCenter.y == 0.0) {
         self.panelCenter = CGPointMake(size.width / 2.0, size.height / 2.0);
         self.bubbleCenter = CGPointMake(size.width - 40.0, size.height * 0.62);
@@ -146,21 +147,8 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     self.bubble.center = [self clampedBubbleCenter];
 }
 
-- (UIStatusBarStyle)preferredStatusBarStyle {
-    return UIStatusBarStyleLightContent;
-}
-
-- (void)collapseImmediately {
-    (void)self.view;
-    if (self.failed) {
-        return;
-    }
-    self.collapsed = YES;
-    [self applyCollapsedState];
-}
-
 - (CGPoint)clampedPanelCenter {
-    CGSize size = self.view.bounds.size;
+    CGSize size = self.bounds.size;
     CGFloat halfW = ZL_PANEL_W / 2.0;
     CGFloat halfH = ZL_PANEL_H / 2.0;
     CGFloat x = MAX(halfW + 4.0, MIN(size.width - halfW - 4.0, self.panelCenter.x));
@@ -169,7 +157,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 }
 
 - (CGPoint)clampedBubbleCenter {
-    CGSize size = self.view.bounds.size;
+    CGSize size = self.bounds.size;
     CGFloat half = ZL_BUBBLE / 2.0;
     CGFloat x = MAX(half + 6.0, MIN(size.width - half - 6.0, self.bubbleCenter.x));
     CGFloat y = MAX(half + 44.0, MIN(size.height - half - 34.0, self.bubbleCenter.y));
@@ -190,7 +178,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     panel.layer.shadowRadius = 22;
     panel.layer.shadowOffset = CGSizeMake(0, 10);
     panel.translatesAutoresizingMaskIntoConstraints = YES;
-    [self.view addSubview:panel];
+    [self addSubview:panel];
     self.panel = panel;
 
     // ---- 顶部标题栏（可拖动） ----
@@ -453,7 +441,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     [buttonRow.heightAnchor constraintEqualToConstant:42].active = YES;
     [stack addArrangedSubview:buttonRow];
 
-    UILabel *hint = ZLMakeLabel(@"点「应用并开启」立即生效；点右上角「—」收成悬浮球，不影响钉钉正常使用。",
+    UILabel *hint = ZLMakeLabel(@"点「应用并开启」立即生效；点右上角「—」收成悬浮球。",
                                 [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
                                 ZLSubColor());
     hint.numberOfLines = 0;
@@ -635,7 +623,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     NSArray<NSArray<NSString *> *> *infos = @[
         @[@"版  本", [NSString stringWithFormat:@"v%@ (%@)", ZL_VERSION, ZL_BUILD]],
         @[@"适  配", @"钉钉 9.0.2 · iOS 16.4.1"],
-        @[@"注  入", @"CLLocationManager + CLLocation + AMap"],
+        @[@"注  入", @"CLLocationManager + AMap + LAActionResponse"],
         @[@"GitHub", @"linjianyi1998"],
     ];
     for (NSArray<NSString *> *info in infos) {
@@ -689,7 +677,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     bubble.layer.shadowRadius = 8;
     bubble.layer.shadowOffset = CGSizeMake(0, 3);
     bubble.translatesAutoresizingMaskIntoConstraints = YES;
-    [self.view addSubview:bubble];
+    [self addSubview:bubble];
 
     UILabel *glyph = ZLMakeLabel(@"遥", [UIFont systemFontOfSize:22 weight:UIFontWeightBold], [UIColor whiteColor]);
     glyph.textAlignment = NSTextAlignmentCenter;
@@ -791,37 +779,14 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     self.bubble.hidden = !self.collapsed;
 }
 
-+ (UIWindow *)otherKeyWindowExcluding:(UIWindow *)excluded {
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (![scene isKindOfClass:[UIWindowScene class]]) {
-            continue;
-        }
-        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            if (window != excluded && window.isKeyWindow) {
-                return window;
-            }
-        }
-    }
-    return nil;
-}
-
 - (void)setCollapsed:(BOOL)collapsed {
     if (self.failed || self.collapsed == collapsed) {
         return;
     }
     self.collapsed = collapsed;
-    [self.view endEditing:YES];
-
-    if (collapsed) {
-        [self applyCollapsedState];
-        if (self.previousKeyWindow) {
-            [self.previousKeyWindow makeKeyWindow];
-            self.previousKeyWindow = nil;
-        }
-    } else {
-        self.previousKeyWindow = [ZLOverlayViewController otherKeyWindowExcluding:self.view.window];
-        [self applyCollapsedState];
-        [self.view.window makeKeyAndVisible];
+    [self endEditing:YES];
+    [self applyCollapsedState];
+    if (!collapsed) {
         [self reloadState];
     }
 }
@@ -835,29 +800,45 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 }
 
 - (void)headerPanned:(UIPanGestureRecognizer *)gesture {
-    CGPoint translation = [gesture translationInView:self.view];
+    CGPoint translation = [gesture translationInView:self];
     self.panelCenter = CGPointMake(self.panelCenter.x + translation.x, self.panelCenter.y + translation.y);
-    [gesture setTranslation:CGPointZero inView:self.view];
+    [gesture setTranslation:CGPointZero inView:self];
     self.panel.center = [self clampedPanelCenter];
 }
 
 - (void)bubblePanned:(UIPanGestureRecognizer *)gesture {
-    CGPoint translation = [gesture translationInView:self.view];
+    CGPoint translation = [gesture translationInView:self];
     self.bubbleCenter = CGPointMake(self.bubbleCenter.x + translation.x, self.bubbleCenter.y + translation.y);
-    [gesture setTranslation:CGPointZero inView:self.view];
+    [gesture setTranslation:CGPointZero inView:self];
     self.bubble.center = [self clampedBubbleCenter];
 }
 
 - (void)segmentChanged:(UISegmentedControl *)sender {
-    [self.view endEditing:YES];
+    [self endEditing:YES];
     [self applyTabIndex:(NSInteger)sender.selectedSegmentIndex];
 }
 
 - (void)dismissKeyboard {
-    [self.view endEditing:YES];
+    [self endEditing:YES];
 }
 
-#pragma mark 输入校验
+#pragma mark 输入校验与弹窗
+
+- (UIViewController *)topPresenter {
+    UIWindow *window = self.window;
+    UIViewController *controller = window.rootViewController;
+    while (controller.presentedViewController) {
+        controller = controller.presentedViewController;
+    }
+    return controller;
+}
+
+- (void)showAlertController:(UIAlertController *)alert {
+    UIViewController *presenter = [self topPresenter];
+    if (presenter) {
+        [presenter presentViewController:alert animated:YES completion:nil];
+    }
+}
 
 - (BOOL)readFieldsIntoLatitude:(double *)outLatitude longitude:(double *)outLongitude accuracy:(double *)outAccuracy {
     NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];
@@ -908,13 +889,13 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [self showAlertController:alert];
 }
 
 #pragma mark 操作
 
 - (void)applyTapped {
-    [self.view endEditing:YES];
+    [self endEditing:YES];
     double lat = 0.0;
     double lng = 0.0;
     double acc = 10.0;
@@ -936,7 +917,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 }
 
 - (void)stopTapped {
-    [self.view endEditing:YES];
+    [self endEditing:YES];
     if (![ZLConfig shared].enabled) {
         [self reloadState];
         return;
@@ -986,11 +967,11 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
         [[ZLConfig shared] removePresetAtIndex:(NSUInteger)index];
         [weakSelf reloadState];
     }]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [self showAlertController:alert];
 }
 
 - (void)addPresetTapped {
-    [self.view endEditing:YES];
+    [self endEditing:YES];
 
     double lat = 0.0;
     double lng = 0.0;
@@ -1022,7 +1003,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
         [[ZLConfig shared] addPresetWithName:name latitude:lat longitude:lng];
         [weakSelf reloadState];
     }]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [self showAlertController:alert];
 }
 
 #pragma mark UITextFieldDelegate
@@ -1034,12 +1015,11 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
 @end
 
-#pragma mark - 悬浮窗管理器
+#pragma mark - 浮层管理器（不建 UIWindow，只往钉钉窗口里挂子视图）
 
 @interface ZLOverlayController ()
-@property (nonatomic, strong) UIWindow *window;
-@property (nonatomic, strong) ZLOverlayViewController *viewController;
-@property (nonatomic, assign) BOOL attempting;
+@property (nonatomic, strong) ZLPassView *hostView;
+@property (nonatomic, strong) NSTimer *attachTimer;
 @property (nonatomic, assign) BOOL failed;
 @end
 
@@ -1057,98 +1037,121 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 - (void)install {
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserver:self
-               selector:@selector(handleBecomeActive)
+               selector:@selector(scheduleAttach)
                    name:UIApplicationDidBecomeActiveNotification
                  object:nil];
-    // 兜底：若安装时应用已经处于激活状态（错过通知），2 秒后再尝试
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
-            [weakSelf handleBecomeActive];
-        }
-    });
-}
 
-- (void)handleBecomeActive {
-    if (self.window || self.attempting) {
-        return;
-    }
-    self.attempting = YES;
     __weak typeof(self) weakSelf = self;
+    // 首次挂载：等钉钉主窗口稳定后（应用激活约 1.2s）
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [weakSelf attemptAttach:8];
+        [weakSelf ensureAttached];
     });
+
+    // 维持：每秒确认一次宿主还在当前钉钉窗口的最上层（应用不在前台时不动作）
+    if (!self.attachTimer) {
+        NSTimer *timer = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *t) {
+            ZLOverlayController *strongSelf = weakSelf;
+            if (!strongSelf) {
+                [t invalidate];
+                return;
+            }
+            if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+                [strongSelf ensureAttached];
+            }
+        }];
+        [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+        self.attachTimer = timer;
+    }
 }
 
-- (void)attemptAttach:(NSInteger)remaining {
-    if (self.window || self.failed) {
-        self.attempting = NO;
+- (void)scheduleAttach {
+    if (self.failed) {
         return;
     }
-    if (remaining <= 0) {
-        self.attempting = NO;
-        return;
-    }
-    if ([self attachIfNeeded]) {
-        self.attempting = NO;
+    if (self.hostView) {
+        [self ensureAttached];
         return;
     }
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [weakSelf attemptAttach:remaining - 1];
+        [weakSelf ensureAttached];
     });
 }
 
-- (UIWindowScene *)activeScene {
+/// 钉钉自己的普通层级窗口（主窗口），排除键盘/弹窗/系统窗口
+- (UIWindow *)targetWindow {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) {
             continue;
         }
-        if (scene.activationState == UISceneActivationStateForegroundActive) {
-            return (UIWindowScene *)scene;
+        if (scene.activationState != UISceneActivationStateForegroundActive) {
+            continue;
+        }
+        UIWindow *fallback = nil;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window.hidden || window.alpha < 0.01) {
+                continue;
+            }
+            if (window.windowLevel != UIWindowLevelNormal) {
+                continue;
+            }
+            if (!window.rootViewController) {
+                continue;
+            }
+            if (window.isKeyWindow) {
+                return window;
+            }
+            if (!fallback) {
+                fallback = window;
+            }
+        }
+        if (fallback) {
+            return fallback;
         }
     }
     return nil;
 }
 
-/// 返回 YES 表示结束重试（已创建或已放弃），NO 表示稍后重试
-- (BOOL)attachIfNeeded {
-    if (self.window || self.failed) {
-        return YES;
+- (void)ensureAttached {
+    if (self.failed) {
+        return;
     }
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self attachIfNeeded];
+            [self ensureAttached];
         });
-        return YES;
+        return;
     }
-    UIWindowScene *scene = [self activeScene];
-    if (!scene) {
-        return NO;
+    UIWindow *window = [self targetWindow];
+    if (!window) {
+        return;
     }
     @try {
-        UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
-        window.frame = scene.coordinateSpace.bounds;
-        window.windowLevel = UIWindowLevelAlert + 20.0;
-        window.backgroundColor = [UIColor clearColor];
-        window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-
-        ZLOverlayViewController *controller = [[ZLOverlayViewController alloc] init];
-        window.rootViewController = controller;
-        [controller collapseImmediately];
-        if (controller.failed) {
-            self.failed = YES;
-            window.rootViewController = nil;
-            window.hidden = YES;
-            return YES;
+        if (!self.hostView) {
+            ZLPassView *view = [[ZLPassView alloc] initWithFrame:window.bounds];
+            if (view.failed) {
+                self.failed = YES;
+                return;
+            }
+            self.hostView = view;
         }
-        window.hidden = NO;
-        self.viewController = controller;
-        self.window = window;
-        return YES;
+        ZLPassView *host = self.hostView;
+        if (host.superview != window) {
+            if (host.superview) {
+                [host removeFromSuperview];
+            }
+            host.frame = window.bounds;
+            [window addSubview:host];
+        }
+        if (window.subviews.lastObject != host) {
+            UIViewController *root = window.rootViewController;
+            BOOL modalShown = (root.presentedViewController != nil);
+            if (!modalShown) {
+                [window bringSubviewToFront:host];
+            }
+        }
     } @catch (__unused NSException *exception) {
         self.failed = YES;
-        return YES;
     }
 }
 
