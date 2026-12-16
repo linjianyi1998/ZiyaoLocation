@@ -23,9 +23,6 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
-      - name: Install packaging tools
-        run: brew install ldid dpkg
-
       - name: Build dylib and package
         run: bash scripts/build.sh
 

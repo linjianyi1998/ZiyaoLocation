@@ -69,8 +69,11 @@ fi
 if command -v ldid >/dev/null 2>&1; then
   echo "==> 伪签名 (ldid -S) ..."
   ldid -S "$OUT/$NAME.dylib"
+elif command -v codesign >/dev/null 2>&1; then
+  echo "==> 伪签名 (codesign ad-hoc) ..."
+  codesign --force --sign - "$OUT/$NAME.dylib"
 else
-  echo "==> 未找到 ldid，跳过伪签名（真机注入前必须签名，例如 brew install ldid）"
+  echo "==> 未找到签名工具，跳过伪签名（真机注入前必须签名）"
 fi
 
 echo "==> 打包 .deb ..."
@@ -97,12 +100,8 @@ Installed-Size: $SIZE
 EOF
 chmod 0644 "$PKG_DIR/DEBIAN/control"
 
-if ! command -v dpkg-deb >/dev/null 2>&1; then
-  echo "error: 未找到 dpkg-deb（macOS 请执行 brew install dpkg）" >&2
-  exit 1
-fi
 DEB_PATH="$OUT/${NAME}_${VERSION}_iphoneos-arm64.deb"
-dpkg-deb --build "$PKG_DIR" "$DEB_PATH"
+python3 "$ROOT/scripts/make_deb.py" "$PKG_DIR" "$DEB_PATH"
 
 echo "==> 打包 .zip ..."
 ZIP_DIR="$STAGE/zip"

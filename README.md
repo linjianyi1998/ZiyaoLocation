@@ -45,6 +45,7 @@
 ZiyaoLocation/
 ├── .github/workflows/build.yml   # GitHub Actions：云端编译 + Artifact + Tag 发 Release
 ├── scripts/build.sh              # 编译脚本（macOS/Xcode，CI 与本地通用）
+├── scripts/make_deb.py           # 零依赖 .deb（ar + tar.gz）打包脚本
 ├── src/
 │   ├── ZLCommon.h                # 版本/作者/宏
 │   ├── ZLConfig.h / ZLConfig.m   # 配置、预设地点、更新日志数据
@@ -71,7 +72,7 @@ git remote add origin https://github.com/linjianyi1998/ZiyaoLocation.git
 git push -u origin main
 ```
 
-3. push 后 Actions 自动运行 `Build ZiyaoLocation`（macos-14 + Xcode + ldid + dpkg），约 2~4 分钟。
+3. push 后 Actions 自动运行 `Build ZiyaoLocation`（`macos-15-intel` + Xcode `xcrun iphoneos clang`，`codesign` ad-hoc 伪签，Python 直接生成 `.deb`，**不依赖 brew / Theos / dpkg**），约 1~2 分钟。
 4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.0.0-buildN`**，包含：
    - `ZiyaoLocation.dylib`（arm64 + arm64e 已 `ldid -S` 伪签）
    - `ZiyaoLocation_1.0.0_iphoneos-arm64.deb`
