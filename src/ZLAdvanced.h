@@ -27,3 +27,11 @@ NSString *ZLAutoSendLastStatus(void);
 
 /// 导出运行诊断到 App Documents/zll_diag.txt，返回文件路径
 NSString *ZLExportRuntimeDiagnostics(void);
+
+/// 每秒 tick（由悬浮层定时器调用）：负责自动收款按钮扫描等
+void ZLAdvancedTick(void);
+
+/// 各自动功能状态描述（供增强页显示）
+NSString *ZLRedPacketStatusText(void);
+NSString *ZLAutoReplyStatusText(void);
+NSString *ZLAutoCollectStatusText(void);

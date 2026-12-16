@@ -116,6 +116,22 @@
     double intervalValue = interval ? interval.doubleValue : 60.0;
     self.autoSendInterval = intervalValue >= 10.0 ? intervalValue : 60.0;
 
+    NSNumber *autoRedPacket = [defaults objectForKey:@"autoRedPacket"];
+    self.autoRedPacket = autoRedPacket ? autoRedPacket.boolValue : NO;
+    NSNumber *autoRedPacketOwner = [defaults objectForKey:@"autoRedPacketOwner"];
+    self.autoRedPacketOwner = autoRedPacketOwner ? autoRedPacketOwner.boolValue : NO;
+    NSNumber *autoCollect = [defaults objectForKey:@"autoCollect"];
+    self.autoCollect = autoCollect ? autoCollect.boolValue : NO;
+    NSNumber *autoReplyEnabled = [defaults objectForKey:@"autoReplyEnabled"];
+    self.autoReplyEnabled = autoReplyEnabled ? autoReplyEnabled.boolValue : NO;
+    id replyKeywords = [defaults objectForKey:@"autoReplyKeywords"];
+    self.autoReplyKeywords = [replyKeywords isKindOfClass:[NSString class]] ? replyKeywords : @"";
+    id replyText = [defaults objectForKey:@"autoReplyText"];
+    self.autoReplyText = [replyText isKindOfClass:[NSString class]] ? replyText : @"";
+    NSNumber *replyCooldown = [defaults objectForKey:@"autoReplyCooldown"];
+    double cooldownValue = replyCooldown ? replyCooldown.doubleValue : 10.0;
+    self.autoReplyCooldown = cooldownValue > 0 ? cooldownValue : 10.0;
+
     [_presets removeAllObjects];
     id rawPresets = [defaults objectForKey:@"presets"];
     if ([rawPresets isKindOfClass:[NSArray class]]) {
@@ -147,6 +163,14 @@
     [defaults setObject:(self.autoSendWebhook ?: @"") forKey:@"autoSendWebhook"];
     [defaults setObject:(self.autoSendContent ?: @"") forKey:@"autoSendContent"];
     [defaults setObject:@(self.autoSendInterval) forKey:@"autoSendInterval"];
+
+    [defaults setObject:@(self.autoRedPacket) forKey:@"autoRedPacket"];
+    [defaults setObject:@(self.autoRedPacketOwner) forKey:@"autoRedPacketOwner"];
+    [defaults setObject:@(self.autoCollect) forKey:@"autoCollect"];
+    [defaults setObject:@(self.autoReplyEnabled) forKey:@"autoReplyEnabled"];
+    [defaults setObject:(self.autoReplyKeywords ?: @"") forKey:@"autoReplyKeywords"];
+    [defaults setObject:(self.autoReplyText ?: @"") forKey:@"autoReplyText"];
+    [defaults setObject:@(self.autoReplyCooldown) forKey:@"autoReplyCooldown"];
 
     NSMutableArray *list = [NSMutableArray array];
     for (ZLPreset *preset in _presets) {
@@ -180,6 +204,16 @@
     return @[
         @{
             @"ver"   : ZL_VERSION,
+            @"date"  : @"2026-12-16",
+            @"items" : @[
+                @"自动回复（钉钉内消息触发，非群机器人）：Hook 会话列表更新监听新文本消息，按关键词过滤 + 同会话冷却 + 消息去重，自动调用发送接口回复（探测 DTMessageService / DTMessageServiceV2 / WKMessageService）",
+                @"自动抢红包：Hook DTConversationListDataSource 会话更新，解析 latestMessage.attachmentsJson（contentType 901/902/905）并调 DTRedEnvelopServiceFactory defaultServiceIMP pickRedEnvelopCluster:clusterId:… 自动领取",
+                @"自动收款（实验性）：扫描钉钉窗口里的「确认收款 / 立即收款 / 确认收钱 / 接收转账 / 确认接收」按钮并自动点击",
+                @"增强页新增以上三组开关/输入框与各自 Hook 状态行；导出诊断文件补充发送/转账/钱包相关类方法",
+            ],
+        },
+        @{
+            @"ver"   : @"1.3.0",
             @"date"  : @"2026-12-16",
             @"items" : @[
                 @"新增「增强」页：消息防撤回开关、自动发消息（钉钉群机器人 Webhook）、运行诊断导出",

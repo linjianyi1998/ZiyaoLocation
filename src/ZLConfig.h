@@ -29,6 +29,15 @@
 @property (nonatomic, copy) NSString *autoSendContent;   // 发送内容
 @property (nonatomic, assign) double autoSendInterval;   // 发送间隔（秒，>=10）
 
+// ---- 自动化功能（v1.4.0）----
+@property (nonatomic, assign) BOOL autoRedPacket;          // 自动抢红包
+@property (nonatomic, assign) BOOL autoRedPacketOwner;     // 抢自己发的红包
+@property (nonatomic, assign) BOOL autoCollect;            // 自动收款（自动点「确认收款」）
+@property (nonatomic, assign) BOOL autoReplyEnabled;       // 收到消息自动回复
+@property (nonatomic, copy) NSString *autoReplyKeywords;   // 关键词（逗号分隔，空=全部消息）
+@property (nonatomic, copy) NSString *autoReplyText;       // 回复内容
+@property (nonatomic, assign) double autoReplyCooldown;    // 同一会话冷却秒数（默认 10）
+
 @property (nonatomic, strong, readonly) NSArray<ZLPreset *> *presets; // 常用地点
 
 + (instancetype)shared;

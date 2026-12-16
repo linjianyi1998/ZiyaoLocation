@@ -100,9 +100,19 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 @property (nonatomic, strong) UILabel *mapCoordLabel;
 @property (nonatomic, assign) CGPoint mapCenter;
 
-// 增强页（v1.3.0）
+// 增强页（v1.3.0 / v1.4.0）
 @property (nonatomic, strong) UISwitch *antiRecallSwitch;
 @property (nonatomic, strong) UILabel *antiRecallStatusLabel;
+@property (nonatomic, strong) UISwitch *redPacketSwitch;
+@property (nonatomic, strong) UISwitch *redPacketOwnerSwitch;
+@property (nonatomic, strong) UILabel *redPacketStatusLabel;
+@property (nonatomic, strong) UISwitch *autoCollectSwitch;
+@property (nonatomic, strong) UILabel *autoCollectStatusLabel;
+@property (nonatomic, strong) UISwitch *autoReplySwitch;
+@property (nonatomic, strong) UITextField *autoReplyKeywordField;
+@property (nonatomic, strong) UITextField *autoReplyContentField;
+@property (nonatomic, strong) UITextField *autoReplyCooldownField;
+@property (nonatomic, strong) UILabel *autoReplyStatusLabel;
 @property (nonatomic, strong) UITextField *autoWebhookField;
 @property (nonatomic, strong) UITextField *autoContentField;
 @property (nonatomic, strong) UITextField *autoIntervalField;
@@ -592,6 +602,197 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     [stack addArrangedSubview:antiStatus];
     self.antiRecallStatusLabel = antiStatus;
 
+    // ---- 自动抢红包 ----
+    UILabel *redTitle = ZLMakeLabel(@"自动抢红包",
+                                    [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
+                                    ZLTextColor());
+    [stack addArrangedSubview:redTitle];
+
+    UIView *redRow1 = [[UIView alloc] init];
+    redRow1.translatesAutoresizingMaskIntoConstraints = NO;
+    redRow1.backgroundColor = ZLCard2Color();
+    redRow1.layer.cornerRadius = 12;
+    redRow1.layer.cornerCurve = kCACornerCurveContinuous;
+    [stack addArrangedSubview:redRow1];
+
+    UILabel *redLabel1 = ZLMakeLabel(@"自动领取红包（群 / 个人 / 节日）",
+                                     [UIFont systemFontOfSize:13 weight:UIFontWeightMedium],
+                                     ZLTextColor());
+    redLabel1.adjustsFontSizeToFitWidth = YES;
+    redLabel1.minimumScaleFactor = 0.75;
+    [redRow1 addSubview:redLabel1];
+
+    UISwitch *redSwitch = [[UISwitch alloc] init];
+    redSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    redSwitch.onTintColor = ZLAccentColor();
+    redSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    [redSwitch addTarget:self action:@selector(redPacketChanged:) forControlEvents:UIControlEventValueChanged];
+    [redRow1 addSubview:redSwitch];
+    self.redPacketSwitch = redSwitch;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [redRow1.heightAnchor constraintEqualToConstant:44],
+        [redLabel1.leadingAnchor constraintEqualToAnchor:redRow1.leadingAnchor constant:12],
+        [redLabel1.trailingAnchor constraintLessThanOrEqualToAnchor:redSwitch.leadingAnchor constant:-6],
+        [redLabel1.centerYAnchor constraintEqualToAnchor:redRow1.centerYAnchor],
+        [redSwitch.trailingAnchor constraintEqualToAnchor:redRow1.trailingAnchor constant:-10],
+        [redSwitch.centerYAnchor constraintEqualToAnchor:redRow1.centerYAnchor],
+    ]];
+
+    UIView *redRow2 = [[UIView alloc] init];
+    redRow2.translatesAutoresizingMaskIntoConstraints = NO;
+    redRow2.backgroundColor = ZLCard2Color();
+    redRow2.layer.cornerRadius = 12;
+    redRow2.layer.cornerCurve = kCACornerCurveContinuous;
+    [stack addArrangedSubview:redRow2];
+
+    UILabel *redLabel2 = ZLMakeLabel(@"包含自己发出的红包",
+                                     [UIFont systemFontOfSize:13 weight:UIFontWeightMedium],
+                                     ZLTextColor());
+    [redRow2 addSubview:redLabel2];
+
+    UISwitch *redOwnerSwitch = [[UISwitch alloc] init];
+    redOwnerSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    redOwnerSwitch.onTintColor = ZLAccentColor();
+    redOwnerSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    [redOwnerSwitch addTarget:self action:@selector(redPacketOwnerChanged:) forControlEvents:UIControlEventValueChanged];
+    [redRow2 addSubview:redOwnerSwitch];
+    self.redPacketOwnerSwitch = redOwnerSwitch;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [redRow2.heightAnchor constraintEqualToConstant:44],
+        [redLabel2.leadingAnchor constraintEqualToAnchor:redRow2.leadingAnchor constant:12],
+        [redLabel2.centerYAnchor constraintEqualToAnchor:redRow2.centerYAnchor],
+        [redOwnerSwitch.trailingAnchor constraintEqualToAnchor:redRow2.trailingAnchor constant:-10],
+        [redOwnerSwitch.centerYAnchor constraintEqualToAnchor:redRow2.centerYAnchor],
+    ]];
+
+    UILabel *redStatus = ZLMakeLabel(@"", [UIFont systemFontOfSize:11 weight:UIFontWeightRegular], ZLSubColor());
+    redStatus.numberOfLines = 0;
+    [stack addArrangedSubview:redStatus];
+    self.redPacketStatusLabel = redStatus;
+
+    // ---- 自动收款 ----
+    UILabel *collectTitle = ZLMakeLabel(@"自动收款",
+                                        [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
+                                        ZLTextColor());
+    [stack addArrangedSubview:collectTitle];
+
+    UIView *collectRow = [[UIView alloc] init];
+    collectRow.translatesAutoresizingMaskIntoConstraints = NO;
+    collectRow.backgroundColor = ZLCard2Color();
+    collectRow.layer.cornerRadius = 12;
+    collectRow.layer.cornerCurve = kCACornerCurveContinuous;
+    [stack addArrangedSubview:collectRow];
+
+    UILabel *collectLabel = ZLMakeLabel(@"聊天页出现「确认收款」时自动点击",
+                                        [UIFont systemFontOfSize:13 weight:UIFontWeightMedium],
+                                        ZLTextColor());
+    collectLabel.adjustsFontSizeToFitWidth = YES;
+    collectLabel.minimumScaleFactor = 0.75;
+    [collectRow addSubview:collectLabel];
+
+    UISwitch *collectSwitch = [[UISwitch alloc] init];
+    collectSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    collectSwitch.onTintColor = ZLAccentColor();
+    collectSwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    [collectSwitch addTarget:self action:@selector(autoCollectChanged:) forControlEvents:UIControlEventValueChanged];
+    [collectRow addSubview:collectSwitch];
+    self.autoCollectSwitch = collectSwitch;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [collectRow.heightAnchor constraintEqualToConstant:44],
+        [collectLabel.leadingAnchor constraintEqualToAnchor:collectRow.leadingAnchor constant:12],
+        [collectLabel.trailingAnchor constraintLessThanOrEqualToAnchor:collectSwitch.leadingAnchor constant:-6],
+        [collectLabel.centerYAnchor constraintEqualToAnchor:collectRow.centerYAnchor],
+        [collectSwitch.trailingAnchor constraintEqualToAnchor:collectRow.trailingAnchor constant:-10],
+        [collectSwitch.centerYAnchor constraintEqualToAnchor:collectRow.centerYAnchor],
+    ]];
+
+    UILabel *collectStatus = ZLMakeLabel(@"", [UIFont systemFontOfSize:11 weight:UIFontWeightRegular], ZLSubColor());
+    collectStatus.numberOfLines = 0;
+    [stack addArrangedSubview:collectStatus];
+    self.autoCollectStatusLabel = collectStatus;
+
+    UILabel *collectHint = ZLMakeLabel(@"仅在钉钉前台、聊天页出现「确认收款 / 立即收款 / 确认收钱」按钮时生效（实验性）。",
+                                       [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
+                                       ZLHex(0x5F6B7A, 1.0));
+    collectHint.numberOfLines = 0;
+    [stack addArrangedSubview:collectHint];
+
+    // ---- 自动回复 ----
+    UILabel *replyTitle = ZLMakeLabel(@"收到消息自动回复（实验性）",
+                                      [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
+                                      ZLTextColor());
+    [stack addArrangedSubview:replyTitle];
+
+    UIView *replyRow = [[UIView alloc] init];
+    replyRow.translatesAutoresizingMaskIntoConstraints = NO;
+    replyRow.backgroundColor = ZLCard2Color();
+    replyRow.layer.cornerRadius = 12;
+    replyRow.layer.cornerCurve = kCACornerCurveContinuous;
+    [stack addArrangedSubview:replyRow];
+
+    UILabel *replyLabel = ZLMakeLabel(@"钉钉收到新消息时自动回复",
+                                      [UIFont systemFontOfSize:13 weight:UIFontWeightMedium],
+                                      ZLTextColor());
+    replyLabel.adjustsFontSizeToFitWidth = YES;
+    replyLabel.minimumScaleFactor = 0.75;
+    [replyRow addSubview:replyLabel];
+
+    UISwitch *replySwitch = [[UISwitch alloc] init];
+    replySwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    replySwitch.onTintColor = ZLAccentColor();
+    replySwitch.transform = CGAffineTransformMakeScale(0.8, 0.8);
+    [replySwitch addTarget:self action:@selector(autoReplyChanged:) forControlEvents:UIControlEventValueChanged];
+    [replyRow addSubview:replySwitch];
+    self.autoReplySwitch = replySwitch;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [replyRow.heightAnchor constraintEqualToConstant:44],
+        [replyLabel.leadingAnchor constraintEqualToAnchor:replyRow.leadingAnchor constant:12],
+        [replyLabel.trailingAnchor constraintLessThanOrEqualToAnchor:replySwitch.leadingAnchor constant:-6],
+        [replyLabel.centerYAnchor constraintEqualToAnchor:replyRow.centerYAnchor],
+        [replySwitch.trailingAnchor constraintEqualToAnchor:replyRow.trailingAnchor constant:-10],
+        [replySwitch.centerYAnchor constraintEqualToAnchor:replyRow.centerYAnchor],
+    ]];
+
+    UITextField *replyKeywordsField = [self makeField:@"触发关键词（逗号分隔，留空=所有文本消息）"
+                                             keyboard:UIKeyboardTypeDefault];
+    replyKeywordsField.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    [replyKeywordsField.heightAnchor constraintEqualToConstant:40].active = YES;
+    self.autoReplyKeywordField = replyKeywordsField;
+    [stack addArrangedSubview:replyKeywordsField];
+
+    UITextField *replyContentField = [self makeField:@"回复内容（留空默认：收到，稍后回复你）"
+                                            keyboard:UIKeyboardTypeDefault];
+    replyContentField.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    [replyContentField.heightAnchor constraintEqualToConstant:40].active = YES;
+    self.autoReplyContentField = replyContentField;
+    [stack addArrangedSubview:replyContentField];
+
+    UITextField *replyCooldownField = [self makeField:@"同一会话冷却秒数（默认 10）"
+                                             keyboard:UIKeyboardTypeDecimalPad];
+    [replyCooldownField.heightAnchor constraintEqualToConstant:40].active = YES;
+    self.autoReplyCooldownField = replyCooldownField;
+    [stack addArrangedSubview:replyCooldownField];
+
+    UIButton *saveReplyButton = ZLMakeButton(@"保存回复设置并开启", ZLAccentColor(), [UIColor blackColor], 11);
+    [saveReplyButton addTarget:self action:@selector(autoReplySaveTapped) forControlEvents:UIControlEventTouchUpInside];
+    [saveReplyButton.heightAnchor constraintEqualToConstant:38].active = YES;
+    [stack addArrangedSubview:saveReplyButton];
+
+    UILabel *replyStatus = ZLMakeLabel(@"", [UIFont systemFontOfSize:11 weight:UIFontWeightRegular], ZLSubColor());
+    replyStatus.numberOfLines = 0;
+    [stack addArrangedSubview:replyStatus];
+    self.autoReplyStatusLabel = replyStatus;
+
+    UILabel *replyHint = ZLMakeLabel(@"只回复别人发来的文本消息（按关键词过滤、同会话冷却、消息去重）；不会回复自己。若「发送接口」显示未找到，请导出诊断发给作者适配钉钉 9.0.2。",
+                                     [UIFont systemFontOfSize:11 weight:UIFontWeightRegular],
+                                     ZLHex(0x5F6B7A, 1.0));
+    replyHint.numberOfLines = 0;
+    [stack addArrangedSubview:replyHint];
+
     // ---- 自动发消息 ----
     UILabel *autoTitle = ZLMakeLabel(@"自动发消息（钉钉群机器人 Webhook）",
                                      [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold],
@@ -928,6 +1129,36 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     }
     if (self.autoIntervalField && !self.autoIntervalField.isFirstResponder) {
         self.autoIntervalField.text = [NSString stringWithFormat:@"%.0f", config.autoSendInterval];
+    }
+    if (self.redPacketSwitch) {
+        self.redPacketSwitch.on = config.autoRedPacket;
+    }
+    if (self.redPacketOwnerSwitch) {
+        self.redPacketOwnerSwitch.on = config.autoRedPacketOwner;
+    }
+    if (self.redPacketStatusLabel) {
+        self.redPacketStatusLabel.text = ZLRedPacketStatusText();
+    }
+    if (self.autoCollectSwitch) {
+        self.autoCollectSwitch.on = config.autoCollect;
+    }
+    if (self.autoCollectStatusLabel) {
+        self.autoCollectStatusLabel.text = ZLAutoCollectStatusText();
+    }
+    if (self.autoReplySwitch) {
+        self.autoReplySwitch.on = config.autoReplyEnabled;
+    }
+    if (self.autoReplyKeywordField && !self.autoReplyKeywordField.isFirstResponder) {
+        self.autoReplyKeywordField.text = config.autoReplyKeywords;
+    }
+    if (self.autoReplyContentField && !self.autoReplyContentField.isFirstResponder) {
+        self.autoReplyContentField.text = config.autoReplyText;
+    }
+    if (self.autoReplyCooldownField && !self.autoReplyCooldownField.isFirstResponder) {
+        self.autoReplyCooldownField.text = [NSString stringWithFormat:@"%.0f", config.autoReplyCooldown];
+    }
+    if (self.autoReplyStatusLabel) {
+        self.autoReplyStatusLabel.text = ZLAutoReplyStatusText();
     }
     if (self.autoSendStatusLabel) {
         NSString *runText = config.autoSendEnabled
@@ -1318,6 +1549,66 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
     }
 }
 
+- (void)redPacketChanged:(UISwitch *)sender {
+    ZLConfig *config = [ZLConfig shared];
+    config.autoRedPacket = sender.on;
+    [config save];
+    ZLInstallAdvancedHooks();
+    if (self.redPacketStatusLabel) {
+        self.redPacketStatusLabel.text = ZLRedPacketStatusText();
+    }
+}
+
+- (void)redPacketOwnerChanged:(UISwitch *)sender {
+    ZLConfig *config = [ZLConfig shared];
+    config.autoRedPacketOwner = sender.on;
+    [config save];
+}
+
+- (void)autoCollectChanged:(UISwitch *)sender {
+    ZLConfig *config = [ZLConfig shared];
+    config.autoCollect = sender.on;
+    [config save];
+    if (self.autoCollectStatusLabel) {
+        self.autoCollectStatusLabel.text = ZLAutoCollectStatusText();
+    }
+}
+
+- (void)autoReplyChanged:(UISwitch *)sender {
+    ZLConfig *config = [ZLConfig shared];
+    config.autoReplyEnabled = sender.on;
+    [config save];
+    ZLInstallAdvancedHooks();
+    if (self.autoReplyStatusLabel) {
+        self.autoReplyStatusLabel.text = ZLAutoReplyStatusText();
+    }
+}
+
+- (void)autoReplySaveTapped {
+    [self endEditing:YES];
+    NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSString *keywords = [self.autoReplyKeywordField.text stringByTrimmingCharactersInSet:whitespace];
+    NSString *replyText = [self.autoReplyContentField.text stringByTrimmingCharactersInSet:whitespace];
+    if (keywords == nil) {
+        keywords = @"";
+    }
+    if (replyText == nil) {
+        replyText = @"";
+    }
+    double cooldown = [self.autoReplyCooldownField.text doubleValue];
+    if (cooldown <= 0.0) {
+        cooldown = 10.0;
+    }
+    ZLConfig *config = [ZLConfig shared];
+    config.autoReplyKeywords = keywords;
+    config.autoReplyText = replyText;
+    config.autoReplyCooldown = cooldown;
+    config.autoReplyEnabled = YES;
+    [config save];
+    ZLInstallAdvancedHooks();
+    [self reloadState];
+}
+
 #pragma mark 输入校验与弹窗
 
 - (UIViewController *)topPresenter {
@@ -1620,7 +1911,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
         });
         return;
     }
-    ZLInstallAdvancedHooks();
+    ZLAdvancedTick();
     UIWindow *window = [self targetWindow];
     if (!window) {
         return;
