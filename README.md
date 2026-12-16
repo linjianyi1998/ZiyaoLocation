@@ -1,0 +1,145 @@
+# 知遥定位 · 钉钉 9.0.2 虚拟定位插件（iOS）
+
+- **作者**：知遥（GitHub：`linjianyi1998`）
+- **版本**：v1.0.0（build 20261216）
+- **适配**：钉钉 9.0.2（Bundle ID：`com.laiwang.DingTalk`）
+- **目标环境**：iPhone 14 Pro · iOS 16.4.1 · Dopamine 无根越狱（`/var/jb`，arm64 / arm64e）
+- **产出**：`ZiyaoLocation.dylib` + `ZiyaoLocation.plist`（过滤注入钉钉）+ `.deb` 安装包
+
+---
+
+## 一、功能
+
+1. **悬浮窗可视化操作**（不依赖「设置」App 的偏好面板）
+   - 右侧悬浮球「遥」：可拖动，点按展开面板
+   - 面板顶部「知遥定位 v1.0.0」，可拖动标题栏移动
+   - 三个页签：**定位** / **更新日志** / **关于**
+2. **定位页**
+   - 状态卡片：已开启/未开启、当前伪装坐标、精度
+   - 纬度 / 经度 / 精度（米）输入框（数字键盘 + 顶部「完成」按钮）
+   - 「应用并开启」/「更新坐标」与「停止还原」
+   - 常用地点列表（内置 6 个）：**点按即应用并开启**，**长按删除**，支持「＋ 将当前坐标保存为预设」（最多 10 条）
+3. **更新日志页**：按版本列出改动
+4. **关于页**：头像「遥」、作者「知遥」、版本 / 适配 / 注入方式 / GitHub
+5. 配置持久化：写入钉钉容器内 `NSUserDefaults`（suite：`com.zhiyao.zllocation`），重启钉钉后保持上次状态与预设
+
+## 二、注入与 Hook 原理
+
+| 层 | 目标 | 做法 |
+|---|---|---|
+| 1 | `-[CLLocationManager location]` | 开启时直接返回伪造 `CLLocation` |
+| 2 | `-[CLLocationManager startUpdatingLocation]` | 调用原实现后注册管理器，1s 定时向 `delegate` 推送 `locationManager:didUpdateLocations:` |
+| 3 | `-[CLLocationManager stopUpdatingLocation]` | 停止定时推送并移除记录 |
+| 4 | `-[CLLocationManager requestLocation]` | 0.15s 后补推一次伪造位置 |
+| 5 | `start/stopMonitoringSignificantLocationChanges` | 同上（显著位置变化通道） |
+| 6 | `-[CLLocation coordinate / altitude / horizontalAccuracy / verticalAccuracy / speed / course / timestamp]` | **深度伪装**：应用直接读 `CLLocation` 属性也只看到伪造值 |
+| 7 | `AMapLocationManager startUpdatingLocation / stopUpdatingLocation / location` | **高德定位兼容**：1s 定时向 `amapLocationManager:didUpdateLocation:(reGeocode:)` 推送伪造位置，压过高德网络定位结果 |
+
+全部用 `objc/runtime.h` 的 `class_getInstanceMethod` + `method_setImplementation` 实现，**不需要 Substrate / Logos**，也无需链接任何私有框架。
+
+> 悬浮窗是独立 `UIWindow`（`UIWindowLevelAlert + 20`），空白区域通过 `hitTest` 返回 `nil` 把触摸穿透给钉钉；展开面板编辑时会短暂成为 keyWindow 以接收键盘，收起后自动把 key 还给钉钉窗口。
+
+## 三、目录结构
+
+```
+ZiyaoLocation/
+├── .github/workflows/build.yml   # GitHub Actions：云端编译 + Artifact + Tag 发 Release
+├── scripts/build.sh              # 编译脚本（macOS/Xcode，CI 与本地通用）
+├── src/
+│   ├── ZLCommon.h                # 版本/作者/宏
+│   ├── ZLConfig.h / ZLConfig.m   # 配置、预设地点、更新日志数据
+│   ├── ZLLocation.h / ZLLocation.m # 定位 Hook 核心
+│   ├── ZLOverlay.h / ZLOverlay.m # 悬浮球 + 面板 UI
+│   └── ZiyaoLocation.m           # 入口（constructor）
+├── ZiyaoLocation.plist           # 注入过滤器（只注入钉钉）
+├── Makefile / control            # Theos 本地构建（可选）
+└── README.md
+```
+
+## 四、云端编译（GitHub Actions，账号 linjianyi1998）
+
+1. 在 GitHub 新建仓库 `ZiyaoLocation`（Public / Private 均可，`github.com/new`）。
+2. 在项目目录执行（Git 已登录的话直接推送即可；`D:\代码工坊\ZiyaoLocation`）：
+
+```bash
+cd D:/代码工坊/ZiyaoLocation
+git init
+git branch -M main
+git add .
+git commit -m "feat: 知遥定位 v1.0.0（钉钉 9.0.2）"
+git remote add origin https://github.com/linjianyi1998/ZiyaoLocation.git
+git push -u origin main
+```
+
+3. push 后 Actions 自动运行 `Build ZiyaoLocation`（macos-14 + Xcode + ldid + dpkg），约 2~4 分钟。
+4. 下载产物：仓库 **Actions → 最新一次运行 → Artifacts → `ZiyaoLocation-v1.0.0-buildN`**，包含：
+   - `ZiyaoLocation.dylib`（arm64 + arm64e 已 `ldid -S` 伪签）
+   - `ZiyaoLocation_1.0.0_iphoneos-arm64.deb`
+   - `ZiyaoLocation_1.0.0.zip`（dylib + plist）
+5. 想要一键发布 Release：
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+工作流检测到 `v*` tag 会用 `softprops/action-gh-release` 把 `.deb` / `.zip` 挂到 Release。
+
+> 不想用命令行推仓库也可以：网页端 New repository 后，把整个 `ZiyaoLocation` 文件夹拖进上传页（含 `.github` 目录）同样会触发 Actions。
+
+## 五、安装到手机（Dopamine 无根越狱）
+
+先把 Artifact 解压，把 `.deb`（或 `.zip`）传到手机。三种方式任选：
+
+**方式 A：Filza 直接装 deb（推荐）**
+1. 用 Filza 打开 `ZiyaoLocation_1.0.0_iphoneos-arm64.deb` → 点右上角「安装」。
+2. 回到桌面触发注销（Dopamine 里 Respring，或终端 `killall -9 SpringBoard`）。
+
+**方式 B：NewTerm / SSH 用 dpkg 装**
+
+```bash
+dpkg -i /var/mobile/Documents/ZiyaoLocation_1.0.0_iphoneos-arm64.deb
+killall -9 SpringBoard
+```
+
+**方式 C：手动放文件（zip）**
+
+```bash
+mkdir -p /var/jb/Library/TweakInject
+cp ZiyaoLocation.dylib ZiyaoLocation.plist /var/jb/Library/TweakInject/
+chown 0:0 /var/jb/Library/TweakInject/ZiyaoLocation.*
+chmod 755 /var/jb/Library/TweakInject/ZiyaoLocation.dylib
+chmod 644 /var/jb/Library/TweakInject/ZiyaoLocation.plist
+ldid -S /var/jb/Library/TweakInject/ZiyaoLocation.dylib   # 若已伪签可省略
+killall -9 SpringBoard
+```
+
+安装完成后**上滑划掉钉钉后台重新打开**（如果之前开着），右侧会出现绿色/深色悬浮球「遥」。
+
+## 六、使用步骤
+
+1. 首次使用先给钉钉定位权限（不过即使不给，插件也会向钉钉的定位代理推送伪造坐标，属于额外收益）。
+2. 打开钉钉 → 点右侧悬浮球「遥」展开面板。
+3. 定位页：
+   - 直接点某个常用地点（如「上海·外滩」）→ 立即应用并开启（悬浮球变绿，状态卡片显示「已开启 · 正在伪装位置」）；
+   - 或手动输入纬度 / 经度 / 精度 → 点「应用并开启」；
+   - 想保存新地点：填好坐标 → 点「＋ 将当前坐标保存为预设」→ 起名字保存；
+   - 删除预设：在预设行上长按 → 删除。
+4. 面板太挡操作时点右上角「—」收成悬浮球（可拖动到任意位置），收起后钉钉界面恢复正常点击。
+5. 恢复真实定位：展开面板 → 点「停止还原」（会立刻把最近一次真实定位回推给钉钉）。
+6. 看改动去「更新日志」页；看作者信息去「关于」页。
+
+## 七、常见问题
+
+| 现象 | 排查 |
+|---|---|
+| 打开钉钉没有悬浮球 | 确认 `/var/jb/Library/TweakInject/` 下同时存在 `ZiyaoLocation.dylib` 与 `ZiyaoLocation.plist`；确认 ElleKit / tweak 注入开启；部分环境扫描的是 `/var/jb/usr/lib/TweakInject/`，可把两个文件复制一份过去再注销 |
+| 气泡出现但点开钉钉仍显示真实位置 | 先确认钉钉 Bundle ID 是 `com.laiwang.DingTalk`（Filza 进 `DingTalk.app/Info.plist` 看 `CFBundleIdentifier`）；再确认已点「应用并开启」且状态为绿色；打卡页面刷新一次（退出页面重进） |
+| 定位又跳回真实地点 | 钉钉走的高德网络定位（WiFi/基站）可能在两次推送间隙刷新，插件每秒覆盖一次；若仍抖动，可开启「深度伪装」（默认开），或在弱网/飞行模式下再试 |
+| 插件不加载 / 钉钉闪退 | 钉钉可能检测越狱，用 Dopamine 的隐藏越狱（Hide Jailbreak）或 Choicy 等工具屏蔽检测后重试；确认 dylib 已 `ldid -S` 伪签 |
+| 面板展开时钉钉点不动 | 属正常设计：展开时面板窗口是 keyWindow 并接管触摸，点「—」收起即可 |
+| 点「应用并开启」弹「坐标无效」 | 纬度范围 -90~90，经度 -180~180，必须是纯数字（小数点用 `.`） |
+
+## 八、说明
+
+- 本插件仅供个人学习、技术研究与自己设备的调试使用，请勿用于违反钉钉服务条款或法律法规的场景。
+- 插件不联网、不上传任何数据，所有坐标只保存在钉钉本机容器内。

@@ -1,0 +1,184 @@
+//
+//  ZLConfig.m
+//
+
+#import "ZLConfig.h"
+
+@implementation ZLPreset
+
++ (instancetype)presetWithName:(NSString *)name latitude:(double)latitude longitude:(double)longitude {
+    ZLPreset *preset = [[ZLPreset alloc] init];
+    preset.name = name;
+    preset.latitude = latitude;
+    preset.longitude = longitude;
+    return preset;
+}
+
+- (NSDictionary *)dictionary {
+    return @{
+        @"name" : self.name ?: @"",
+        @"lat"  : @(self.latitude),
+        @"lng"  : @(self.longitude),
+    };
+}
+
++ (instancetype)presetWithDictionary:(NSDictionary *)dictionary {
+    NSNumber *lat = dictionary[@"lat"];
+    NSNumber *lng = dictionary[@"lng"];
+    NSString *name = dictionary[@"name"];
+    if (![lat isKindOfClass:[NSNumber class]] || ![lng isKindOfClass:[NSNumber class]]) {
+        return nil;
+    }
+    NSString *finalName = ([name isKindOfClass:[NSString class]] && name.length > 0) ? name : @"未命名";
+    return [self presetWithName:finalName latitude:lat.doubleValue longitude:lng.doubleValue];
+}
+
+@end
+
+@interface ZLConfig () {
+    NSUserDefaults *_defaults;
+    NSMutableArray<ZLPreset *> *_presets;
+}
+- (instancetype)initPrivate;
+@end
+
+@implementation ZLConfig
+
++ (instancetype)shared {
+    static ZLConfig *instance = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[ZLConfig alloc] initPrivate];
+    });
+    return instance;
+}
+
+- (instancetype)initPrivate {
+    self = [super init];
+    if (self) {
+        _defaults = [[NSUserDefaults alloc] initWithSuiteName:ZL_SUITE];
+        if (!_defaults) {
+            _defaults = [NSUserDefaults standardUserDefaults];
+        }
+        _presets = [NSMutableArray array];
+        [self load];
+    }
+    return self;
+}
+
+- (NSArray<ZLPreset *> *)presets {
+    return [_presets copy];
+}
+
++ (NSArray<ZLPreset *> *)defaultPresets {
+    return @[
+        [ZLPreset presetWithName:@"北京·天安门"   latitude:39.908722 longitude:116.397499],
+        [ZLPreset presetWithName:@"上海·外滩"     latitude:31.239703 longitude:121.490317],
+        [ZLPreset presetWithName:@"广州·广州塔"   latitude:23.106565 longitude:113.324553],
+        [ZLPreset presetWithName:@"深圳·市民中心" latitude:22.543099 longitude:114.059585],
+        [ZLPreset presetWithName:@"杭州·西湖"     latitude:30.248963 longitude:120.148747],
+        [ZLPreset presetWithName:@"成都·天府广场" latitude:30.657394 longitude:104.065842],
+    ];
+}
+
+- (void)load {
+    NSUserDefaults *defaults = _defaults;
+
+    NSNumber *enabled = [defaults objectForKey:@"enabled"];
+    self.enabled = enabled ? enabled.boolValue : NO;
+
+    NSNumber *deep = [defaults objectForKey:@"deepMode"];
+    self.deepMode = deep ? deep.boolValue : YES;
+
+    NSNumber *lat = [defaults objectForKey:@"latitude"];
+    NSNumber *lng = [defaults objectForKey:@"longitude"];
+    if (lat && lng) {
+        self.latitude = lat.doubleValue;
+        self.longitude = lng.doubleValue;
+    } else {
+        self.latitude = 39.908722;
+        self.longitude = 116.397499;
+    }
+
+    NSNumber *acc = [defaults objectForKey:@"accuracy"];
+    self.accuracy = (acc && acc.doubleValue > 0) ? acc.doubleValue : 10.0;
+
+    [_presets removeAllObjects];
+    id rawPresets = [defaults objectForKey:@"presets"];
+    if ([rawPresets isKindOfClass:[NSArray class]]) {
+        for (id item in (NSArray *)rawPresets) {
+            if (![item isKindOfClass:[NSDictionary class]]) {
+                continue;
+            }
+            ZLPreset *preset = [ZLPreset presetWithDictionary:(NSDictionary *)item];
+            if (preset) {
+                [_presets addObject:preset];
+            }
+        }
+    }
+    if (_presets.count == 0) {
+        [_presets addObjectsFromArray:[ZLConfig defaultPresets]];
+    }
+}
+
+- (void)save {
+    NSUserDefaults *defaults = _defaults;
+    [defaults setObject:@(self.enabled) forKey:@"enabled"];
+    [defaults setObject:@(self.deepMode) forKey:@"deepMode"];
+    [defaults setObject:@(self.latitude) forKey:@"latitude"];
+    [defaults setObject:@(self.longitude) forKey:@"longitude"];
+    [defaults setObject:@(self.accuracy) forKey:@"accuracy"];
+
+    NSMutableArray *list = [NSMutableArray array];
+    for (ZLPreset *preset in _presets) {
+        [list addObject:[preset dictionary]];
+    }
+    [defaults setObject:list forKey:@"presets"];
+    [defaults synchronize];
+}
+
+- (void)addPresetWithName:(NSString *)name latitude:(double)latitude longitude:(double)longitude {
+    if (!name) {
+        name = @"";
+    }
+    ZLPreset *preset = [ZLPreset presetWithName:name latitude:latitude longitude:longitude];
+    [_presets insertObject:preset atIndex:0];
+    while (_presets.count > 10) {
+        [_presets removeLastObject];
+    }
+    [self save];
+}
+
+- (void)removePresetAtIndex:(NSUInteger)index {
+    if (index >= _presets.count) {
+        return;
+    }
+    [_presets removeObjectAtIndex:index];
+    [self save];
+}
+
+- (NSArray<NSDictionary *> *)changelog {
+    return @[
+        @{
+            @"ver"   : ZL_VERSION,
+            @"date"  : @"2026-12-16",
+            @"items" : @[
+                @"首个正式版本，适配钉钉 9.0.2（iOS 16.4.1 / iPhone 14 Pro）",
+                @"悬浮窗可视化界面：经纬度输入、常用地点、一键开启与还原",
+                @"Hook CLLocationManager 定位回调与 CLLocation 坐标读取",
+                @"同时兼容高德定位 AMapLocationManager 代理回调",
+                @"内置「更新日志」与「关于作者」页面",
+            ],
+        },
+        @{
+            @"ver"   : @"1.0.0-beta",
+            @"date"  : @"2026-12-10",
+            @"items" : @[
+                @"完成定位 Hook 原理验证与悬浮窗原型",
+                @"确定使用系统运行时直接替换方法实现，无需 Substrate 头文件",
+            ],
+        },
+    ];
+}
+
+@end
