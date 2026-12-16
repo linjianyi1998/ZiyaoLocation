@@ -99,6 +99,8 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
 @implementation ZLPassView
 
+@synthesize collapsed = _collapsed;
+
 #pragma mark 生命周期
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -107,7 +109,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
         self.backgroundColor = [UIColor clearColor];
         self.opaque = NO;
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        self.collapsed = YES;
+        _collapsed = YES;
         @try {
             [self buildPanel];
             [self buildBubble];
@@ -780,10 +782,11 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 }
 
 - (void)setCollapsed:(BOOL)collapsed {
-    if (self.failed || self.collapsed == collapsed) {
+    // 注意：必须在 setter 内直接写 ivar，不能用 self.collapsed = ...（会无限递归栈溢出，v1.0.0–v1.1.1 闪退根因）
+    if (self.failed || _collapsed == collapsed) {
         return;
     }
-    self.collapsed = collapsed;
+    _collapsed = collapsed;
     [self endEditing:YES];
     [self applyCollapsedState];
     if (!collapsed) {

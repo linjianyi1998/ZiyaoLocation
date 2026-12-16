@@ -163,9 +163,17 @@
             @"ver"   : ZL_VERSION,
             @"date"  : @"2026-12-16",
             @"items" : @[
-                @"v1.1.0 实测仍闪退（已去掉 UIWindow）→ 闪退来源不限于独立窗口，新增三段排障 dylib 逐段定位",
-                @"diag1=只初始化配置（NSUserDefaults suite）；diag2=只给钉钉窗口加透明空视图；diag3=只构建悬浮界面但不挂窗口",
-                @"完整版保持无窗口穿透浮层方案（挂钉钉 keyWindow 子视图）",
+                @"修复启动闪退根因：setCollapsed: 自定义 setter 内误写 self.collapsed = collapsed 导致无限递归栈溢出（EXC_BAD_ACCESS），改用 ivar _collapsed",
+                @"该 bug 自 v1.0.0 起所有带悬浮界面的版本均存在；与 UIWindow / 钉钉检测 / TrollFools 注入无关",
+                @"保留 v1.1.0 起的无窗口穿透浮层（挂钉钉 keyWindow 子视图），输入框直接用钉钉窗口键盘",
+            ],
+        },
+        @{
+            @"ver"   : @"1.1.1",
+            @"date"  : @"2026-12-16",
+            @"items" : @[
+                @"v1.1.0 实测仍闪退（已去掉 UIWindow）→ 新增三段排障 dylib 逐段定位",
+                @"diag1=只初始化配置；diag2=只给钉钉窗口加透明空视图；diag3=只构建悬浮界面但不挂窗口",
             ],
         },
         @{

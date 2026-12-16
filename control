@@ -1,6 +1,6 @@
 Package: com.zhiyao.zllocation
 Name: 知遥定位（钉钉）
-Version: 1.1.1
+Version: 1.1.2
 Architecture: iphoneos-arm64
 Description: 钉钉 9.0.2 虚拟定位插件，悬浮窗可视化操作（作者：知遥）
 Maintainer: 知遥 <linjianyi1998@users.noreply.github.com>
