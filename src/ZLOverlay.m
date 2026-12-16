@@ -97,6 +97,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
 @property (nonatomic, weak) UIWindow *previousKeyWindow;
 @property (nonatomic, assign) BOOL collapsed;
+@property (nonatomic, assign) BOOL failed;
 @property (nonatomic, assign) CGPoint panelCenter;
 @property (nonatomic, assign) CGPoint bubbleCenter;
 
@@ -115,12 +116,21 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.collapsed = YES;
-    [self buildPanel];
-    [self buildBubble];
-    [self applyTabIndex:0];
-    [self reloadState];
-    [self applyCollapsedState];
+    @try {
+        self.collapsed = YES;
+        [self buildPanel];
+        [self buildBubble];
+        [self applyTabIndex:0];
+        [self reloadState];
+        [self applyCollapsedState];
+    } @catch (__unused NSException *exception) {
+        for (UIView *view in [self.view.subviews copy]) {
+            [view removeFromSuperview];
+        }
+        self.panel = nil;
+        self.bubble = nil;
+        self.failed = YES;
+    }
 }
 
 - (void)viewDidLayoutSubviews {
@@ -142,6 +152,9 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
 - (void)collapseImmediately {
     (void)self.view;
+    if (self.failed) {
+        return;
+    }
     self.collapsed = YES;
     [self applyCollapsedState];
 }
@@ -705,7 +718,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 }
 
 - (void)reloadState {
-    if (!self.panel) {
+    if (self.failed || !self.panel) {
         return;
     }
     ZLConfig *config = [ZLConfig shared];
@@ -771,7 +784,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 #pragma mark 展开 / 收起
 
 - (void)applyCollapsedState {
-    if (!self.panel) {
+    if (self.failed || !self.panel) {
         return;
     }
     self.panel.hidden = self.collapsed;
@@ -793,7 +806,7 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 }
 
 - (void)setCollapsed:(BOOL)collapsed {
-    if (self.collapsed == collapsed) {
+    if (self.failed || self.collapsed == collapsed) {
         return;
     }
     self.collapsed = collapsed;
@@ -1026,6 +1039,8 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 @interface ZLOverlayController ()
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) ZLOverlayViewController *viewController;
+@property (nonatomic, assign) BOOL attempting;
+@property (nonatomic, assign) BOOL failed;
 @end
 
 @implementation ZLOverlayController
@@ -1041,20 +1056,47 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
 
 - (void)install {
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-    [center addObserver:self selector:@selector(attachIfNeeded) name:UIApplicationDidBecomeActiveNotification object:nil];
-    [center addObserver:self selector:@selector(attachIfNeeded) name:UIApplicationDidFinishLaunchingNotification object:nil];
-    [center addObserver:self selector:@selector(attachIfNeeded) name:UISceneDidActivateNotification object:nil];
-
+    [center addObserver:self
+               selector:@selector(handleBecomeActive)
+                   name:UIApplicationDidBecomeActiveNotification
+                 object:nil];
+    // 兜底：若安装时应用已经处于激活状态（错过通知），2 秒后再尝试
     __weak typeof(self) weakSelf = self;
-    for (NSInteger i = 1; i <= 4; i++) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * i * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [weakSelf attachIfNeeded];
-        });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+            [weakSelf handleBecomeActive];
+        }
+    });
+}
+
+- (void)handleBecomeActive {
+    if (self.window || self.attempting) {
+        return;
     }
+    self.attempting = YES;
+    [self attemptAttach:8];
+}
+
+- (void)attemptAttach:(NSInteger)remaining {
+    if (self.window || self.failed) {
+        self.attempting = NO;
+        return;
+    }
+    if (remaining <= 0) {
+        self.attempting = NO;
+        return;
+    }
+    if ([self attachIfNeeded]) {
+        self.attempting = NO;
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf attemptAttach:remaining - 1];
+    });
 }
 
 - (UIWindowScene *)activeScene {
-    UIWindowScene *fallback = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) {
             continue;
@@ -1062,40 +1104,49 @@ static UIButton *ZLMakeButton(NSString *title, UIColor *bg, UIColor *fg, CGFloat
         if (scene.activationState == UISceneActivationStateForegroundActive) {
             return (UIWindowScene *)scene;
         }
-        if (!fallback) {
-            fallback = (UIWindowScene *)scene;
-        }
     }
-    return fallback;
+    return nil;
 }
 
-- (void)attachIfNeeded {
-    if (self.window) {
-        return;
+/// 返回 YES 表示结束重试（已创建或已放弃），NO 表示稍后重试
+- (BOOL)attachIfNeeded {
+    if (self.window || self.failed) {
+        return YES;
     }
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [self attachIfNeeded];
         });
-        return;
+        return YES;
     }
     UIWindowScene *scene = [self activeScene];
     if (!scene) {
-        return;
+        return NO;
     }
-    UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
-    window.frame = scene.coordinateSpace.bounds;
-    window.windowLevel = UIWindowLevelAlert + 20.0;
-    window.backgroundColor = [UIColor clearColor];
-    window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    @try {
+        UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
+        window.frame = scene.coordinateSpace.bounds;
+        window.windowLevel = UIWindowLevelAlert + 20.0;
+        window.backgroundColor = [UIColor clearColor];
+        window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 
-    ZLOverlayViewController *controller = [[ZLOverlayViewController alloc] init];
-    window.rootViewController = controller;
-    window.hidden = NO;
-
-    self.window = window;
-    self.viewController = controller;
-    [controller collapseImmediately];
+        ZLOverlayViewController *controller = [[ZLOverlayViewController alloc] init];
+        window.rootViewController = controller;
+        [controller collapseImmediately];
+        if (controller.failed) {
+            self.failed = YES;
+            window.rootViewController = nil;
+            window.hidden = YES;
+            return YES;
+        }
+        window.hidden = NO;
+        self.viewController = controller;
+        self.window = window;
+        return YES;
+    } @catch (__unused NSException *exception) {
+        self.failed = YES;
+        return YES;
+    }
 }
 
 @end

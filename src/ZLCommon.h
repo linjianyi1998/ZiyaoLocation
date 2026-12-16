@@ -12,8 +12,8 @@
 #import <UIKit/UIKit.h>
 #import <CoreLocation/CoreLocation.h>
 
-#define ZL_VERSION  @"1.0.0"
-#define ZL_BUILD    @"20261216"
+#define ZL_VERSION  @"1.0.1"
+#define ZL_BUILD    @"20261216-2"
 #define ZL_AUTHOR   @"知遥"
 #define ZL_SUITE    @"com.zhiyao.zllocation"
 

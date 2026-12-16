@@ -12,7 +12,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 NAME="ZiyaoLocation"
-VERSION="1.0.0"
+VERSION="1.0.1"
 BUNDLE_ID="com.zhiyao.zllocation"
 MIN_IOS="14.0"
 
@@ -57,14 +57,9 @@ build_arch() {
     "${SRC_FILES[@]}"
 }
 
+# v1.0.1：只产出 arm64 单架构（钉钉主程序为 arm64；单架构体积更小、避免胖二进制切片问题）
 build_arch arm64
-
-if build_arch arm64e; then
-  lipo -create "$OUT/$NAME-arm64.dylib" "$OUT/$NAME-arm64e.dylib" -output "$OUT/$NAME.dylib"
-else
-  echo "==> arm64e 编译失败，回退为仅 arm64 切片"
-  cp "$OUT/$NAME-arm64.dylib" "$OUT/$NAME.dylib"
-fi
+cp "$OUT/$NAME-arm64.dylib" "$OUT/$NAME.dylib"
 
 if command -v ldid >/dev/null 2>&1; then
   echo "==> 伪签名 (ldid -S) ..."

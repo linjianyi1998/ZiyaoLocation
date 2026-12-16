@@ -2,6 +2,11 @@
 //  ZiyaoLocation.m
 //  知遥定位 · 插件入口（dylib 加载时由 dyld 调用 constructor）
 //
+//  v1.0.1 加固：
+//    - 构造器只做 Hook 安装，不触碰 UI / NSUserDefaults，降低启动期风险
+//    - 全部包 @try/@catch，异常绝不外抛到宿主
+//    - 悬浮窗延后到主线程 + 应用激活后再创建（详见 ZLOverlay.m）
+//
 
 #import "ZLCommon.h"
 #import "ZLConfig.h"
@@ -11,13 +16,16 @@
 __attribute__((constructor))
 static void ZiyaoLocationInit(void) {
     @autoreleasepool {
-        // 提前加载配置，保证 Hook 生效时即可读取开关状态
-        (void)[ZLConfig shared];
-        // 安装定位 Hook（CLLocationManager / CLLocation / AMapLocationManager）
-        ZLInstallHooks();
-        // 悬浮窗依赖 UIApplication / UIScene，推迟到主线程安装
+        @try {
+            ZLInstallHooks();
+        } @catch (__unused NSException *exception) {
+            // 忽略：Hook 安装失败也不能影响钉钉启动
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
-            [[ZLOverlayController shared] install];
+            @try {
+                [[ZLOverlayController shared] install];
+            } @catch (__unused NSException *exception) {
+            }
         });
     }
 }
